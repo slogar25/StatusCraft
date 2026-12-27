@@ -2827,7 +2827,7 @@ private fun LiveGalaxyPreviewCard(
                     )
                     val hasAfterClockWeather = config.weatherBadge.enabled &&
                         (config.weatherBadge.position == "left_next_to_clock" || config.weatherBadge.position == "left_bottom_row")
-                    if (config.dualStatusBar.customNotificationIcons || hasAfterClockWeather) {
+                    if (config.dualStatusBar.customNotificationIcons || hasAfterClockWeather || config.usesStatusCraftLivePill()) {
                         val afterClockCfg = if (config.weatherBadge.position == "left_of_clock") {
                             config.copy(weatherBadge = config.weatherBadge.copy(enabled = false))
                         } else config
@@ -5983,6 +5983,21 @@ private fun CustomizerTab(
         title = "Live Battery Telemetry",
         subtitle = "Display real-time battery temperature and fast-charging wattage beside the battery"
     ) {
+        if (config.hideBatteryIcon) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            ) {
+                Text(
+                    "Battery temperature and charging wattage are hidden while Hide Battery Icon is enabled.",
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -6382,7 +6397,6 @@ private fun CustomizerTab(
                 onClick = {
                     onUpdateConfig(
                         config.copy(
-                            batteryPercentColor = "#38BDF8",
                             batteryColorRules = BatteryColorRules(enabled = rules.enabled)
                         )
                     )
@@ -6573,11 +6587,17 @@ private fun CustomizerTab(
                     onSelect = { onUpdateConfig(config.copy(topBatteryBar = tb.copy(customColor = it))) }
                 )
             }
-            if (tb.colorMode != "rainbow") {
+            if (tb.colorMode != "rainbow" && tb.colorMode != "thermal") {
                 Text("Charging Bar Color", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ColorSwatchRow(
                     selectedHex = tb.chargingColor,
                     onSelect = { onUpdateConfig(config.copy(topBatteryBar = tb.copy(chargingColor = it))) }
+                )
+            } else if (tb.colorMode == "thermal") {
+                Text(
+                    "Thermal Temp mode colors the bar by live battery temperature (including while charging).",
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
@@ -6961,7 +6981,7 @@ private fun CustomizerTab(
         )
         LabeledSlider(
             label = "Density Scaling (Icon-to-Text Ratio)",
-            valueText = String.format("%.2f× (%.1fdp gap)", ir.densityScale, 6f * ir.densityScale),
+            valueText = String.format("%.2f× (%.1fdp gap)", ir.densityScale, config.iconSpacing.coerceIn(0, 16) * ir.densityScale),
             value = ir.densityScale.coerceIn(0.5f, 1.8f),
             range = 0.5f..1.8f,
             onValueChange = {
@@ -8348,11 +8368,13 @@ private fun CustomizerTab(
         val isAncientPresetActive = dual.enabled &&
             dual.layout == "ancient_dual" &&
             dual.dualClockSide &&
-            dual.clockLayout == "ancient_clock_top_alerts_bottom"
+            dual.clockLayout == "ancient_clock_top_alerts_bottom" &&
+            config.isClockOnLeft()
         val isAncientBigDayActive = dual.enabled &&
             dual.layout == "ancient_logo_pct_top" &&
             dual.dualClockSide &&
-            dual.clockLayout == "ancient_big_day_clock"
+            dual.clockLayout == "ancient_big_day_clock" &&
+            config.isClockOnLeft()
 
         // Featured Preset 1: AncientOS Big-Day Dual (Credit: AncientOS)
         Surface(
@@ -8405,6 +8427,7 @@ private fun CustomizerTab(
                                         enabled = true,
                                         layout = "ancient_logo_pct_top",
                                         dualClockSide = true,
+                                        clockPosition = "left",
                                         clockLayout = "ancient_big_day_clock"
                                     ),
                                     systemIcons = config.systemIcons.copy(
@@ -8476,6 +8499,7 @@ private fun CustomizerTab(
                                         enabled = true,
                                         layout = "ancient_dual",
                                         dualClockSide = true,
+                                        clockPosition = "left",
                                         clockLayout = "ancient_clock_top_alerts_bottom",
                                         ancientTrafficPill = true
                                     ),
@@ -8580,10 +8604,9 @@ private fun CustomizerTab(
                         "ancient_clock_top_alerts_bottom" to "AncientOS: Clock Top · Alerts Bottom",
                         "clock_top_date_bottom" to "Clock Top · Date Bottom",
                         "clock_date_top_notifs_bottom" to "Clock & Date Top · Alerts",
-                        "clock_top_notifs_bottom" to "Clock Top · Logo/Date Bottom",
                         "logo_top_clock_bottom" to "Logo & Date Top · Clock"
                     ),
-                    selectedId = dual.clockLayout,
+                    selectedId = if (dual.clockLayout == "clock_top_notifs_bottom") "clock_top_date_bottom" else dual.clockLayout,
                     onSelect = { id ->
                         onUpdateConfig(config.copy(dualStatusBar = dual.copy(clockLayout = id)))
                     }
@@ -8733,7 +8756,6 @@ private fun CustomizerTab(
             )
         val showDateFormatPicker = !clockHidden && (
             (dualLeftClockOn &&
-                dual.clockLayout != "clock_top_notifs_bottom" &&
                 dual.clockLayout != "ancient_clock_top_alerts_bottom" &&
                 dual.clockLayout != "ancient_big_day_clock") ||
                 (clockCentered && dualClockOn) ||
@@ -8957,25 +8979,27 @@ private fun CustomizerTab(
                         }
                     )
                 }
-                if (dual.singleRowShowDate) {
-                    Spacer(Modifier.height(6.dp))
-                    Text("Inline Date Order", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            "time_first" to "Time · Date (23:14 17 Dec)",
-                            "date_first" to "Date · Time (17 Dec 23:14)"
-                        ).forEach { (ordId, ordLabel) ->
-                            FilterChip(
-                                selected = dual.singleRowDateOrder == ordId,
-                                onClick = {
-                                    onUpdateConfig(config.copy(dualStatusBar = dual.copy(singleRowDateOrder = ordId)))
-                                },
-                                label = { Text(ordLabel, fontSize = 11.sp) }
-                            )
-                        }
+            }
+            if ((showInlineDateToggle && dual.singleRowShowDate) ||
+                (dualLeftClockOn && dual.clockLayout == "clock_date_top_notifs_bottom")
+            ) {
+                Spacer(Modifier.height(6.dp))
+                Text("Inline Date Order", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "time_first" to "Time · Date (23:14 17 Dec)",
+                        "date_first" to "Date · Time (17 Dec 23:14)"
+                    ).forEach { (ordId, ordLabel) ->
+                        FilterChip(
+                            selected = dual.singleRowDateOrder == ordId,
+                            onClick = {
+                                onUpdateConfig(config.copy(dualStatusBar = dual.copy(singleRowDateOrder = ordId)))
+                            },
+                            label = { Text(ordLabel, fontSize = 11.sp) }
+                        )
                     }
                 }
             }
@@ -12204,7 +12228,7 @@ private fun CustomizerTab(
                     Column(Modifier.weight(1f)) {
                         Text("Swipe Skips Media Tracks", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "Swipe left or right on a compact media pill to skip next/previous track (turn off to cycle live activities instead)",
+                            "Swipe left or right on a compact media pill to skip next/previous track (turn off to cycle live activities instead). In One UI 9.5 Island mode with 2+ active live activities, swipe cycles activities instead.",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

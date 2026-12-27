@@ -1,7 +1,6 @@
 package dev.statuscraft.oneui9.model
 
 import android.content.Context
-import android.util.Base64
 import dev.statuscraft.oneui9.svg.BuiltInIconPacks
 import org.json.JSONArray
 import org.json.JSONObject
@@ -854,7 +853,7 @@ data class SetupHealthSnapshot(
 }
 
 data class StatusBarConfig(
-    val presetId: String = "oneui9_clean",
+    val presetId: String = "oneui9_refined",
     val signalStyle: String = "oneui9",
     val wifiStyle: String = "oneui9_arc",
     val batteryStyle: String = "oneui9_pill",
@@ -1003,6 +1002,8 @@ data class StatusBarConfig(
         if (systemIcons.enabled && systemIcons.showAirplane) keys.add("airplane")
         if (systemIcons.enabled && systemIcons.showHotspot) keys.add("hotspot")
         if (systemIcons.enabled && systemIcons.showRotation) keys.add("rotate")
+        if (systemIcons.enabled && systemIcons.showDnd) keys.add("zen")
+        if (systemIcons.enabled && systemIcons.showBatterySaver) keys.add("power_saver")
         if (quickSettings.enabled && quickSettings.hideAllStockQsIcons) {
             // Samsung's Quick Settings header ignores send-disable-flag system-icons and only
             // obeys secure icon_blacklist — expand to the full Samsung right-side slot list
@@ -1047,6 +1048,7 @@ data class StatusBarConfig(
                 dualStatusBar.clock24HourMode != "system" ||
                 dualStatusBar.clockColorMode != "adaptive" ||
                 dualStatusBar.clockChip.enabled ||
+                (weatherBadge.enabled && weatherBadge.position == "left_of_clock") ||
                 StatusBarFontManager.isSlotCustomized(this, StatusBarFontSlot.CLOCK)
             )
     }
@@ -1576,105 +1578,11 @@ object ConfigStore {
     private const val PREFS_NAME = "statuscraft_oneui9_prefs"
     const val KEY_CONFIG_JSON = "config_json_v1"
 
-    private val DEFAULT_EXPORTED_CONFIG_B64 = """
-eyJwcmVzZXRJZCI6Im9uZXVpOV9yZWZpbmVkIiwic2lnbmFsU3R5bGUiOiJvbmV1aTkiLCJ3aWZpU3R5
-bGUiOiJvbmV1aTlfYXJjIiwiYmF0dGVyeVN0eWxlIjoib25ldWk5X3BpbGwiLCJiYXR0ZXJ5UGVyY2Vu
-dE1vZGUiOiJpbnNpZGUiLCJpY29uU2NhbGUiOjEsImNvcm5lclJhZGl1cyI6ODAsImljb25TcGFjaW5n
-Ijo2LCJjb2xvck1vZGUiOiJhZGFwdGl2ZSIsImN1c3RvbVRpbnRDb2xvciI6IiMzOEJERjgiLCJjaGFy
-Z2luZ0FjY2VudENvbG9yIjoiIzIyQzU1RSIsImxvd0JhdHRlcnlDb2xvciI6IiNFRjQ0NDQiLCJiYXR0
-ZXJ5RmlsbFN0eWxlIjoic29saWQiLCJiYXR0ZXJ5Q2hhcmdpbmdBbmltYXRpb24iOiJlbmVyZ3lfc3dl
-ZXAiLCJiYXR0ZXJ5UGVyY2VudENvbG9yTW9kZSI6ImFkYXB0aXZlIiwiYmF0dGVyeVBlcmNlbnRDb2xv
-ciI6IiNGOEZBRkMiLCJiYXR0ZXJ5Q29sb3JSdWxlcyI6eyJlbmFibGVkIjpmYWxzZSwiaGlnaFRocmVz
-aG9sZCI6NjAsIm1pZFRocmVzaG9sZCI6MzAsImxvd1RocmVzaG9sZCI6MTUsImhpZ2hDb2xvciI6IiMy
-MkM1NUUiLCJtaWRDb2xvciI6IiNFQUIzMDgiLCJtaWRMb3dDb2xvciI6IiNGOTczMTYiLCJsb3dDb2xv
-ciI6IiNFRjQ0NDQifSwiYmF0dGVyeU5lb25HbG93Ijp7ImVuYWJsZWQiOmZhbHNlLCJpbnRlbnNpdHki
-OjgsImNvbG9yTW9kZSI6Im1hdGNoX3J1bGVzIiwiY3VzdG9tQ29sb3IiOiIjMzhCREY4In0sImJhdHRl
-cnlEcm9wU2hhZG93SW50ZW5zaXR5IjowLCJpY29uR2VvbWV0cnkiOnsic2lnbmFsIjp7IndpZHRoU2Nh
-bGUiOjEsImhlaWdodFNjYWxlIjoxLCJzdHJva2VTY2FsZSI6MX0sImJhdHRlcnkiOnsid2lkdGhTY2Fs
-ZSI6MSwiaGVpZ2h0U2NhbGUiOjEsInN0cm9rZVNjYWxlIjoxfX0sImljb25WZXJ0aWNhbEFsaWduIjp7
-InNpZ25hbCI6ImNlbnRlciIsIndpZmkiOiJjZW50ZXIiLCJiYXR0ZXJ5IjoiY2VudGVyIn0sInN5c3Rl
-bUljb25zIjp7ImVuYWJsZWQiOnRydWUsInNob3dTcGVlZCI6dHJ1ZSwic2hvd1ZwbiI6dHJ1ZSwic2hv
-d1ZvbHVtZSI6dHJ1ZSwic2hvd0JsdWV0b290aCI6dHJ1ZSwic2hvd0FsYXJtIjp0cnVlLCJzaG93RG5k
-Ijp0cnVlLCJzaG93TmZjIjpmYWxzZSwic2hvd0FpcnBsYW5lIjp0cnVlLCJzaG93SG90c3BvdCI6dHJ1
-ZSwic2hvd0JhdHRlcnlTYXZlciI6dHJ1ZSwic2hvd0R1YWxTaW0iOmZhbHNlLCJmb250V2VpZ2h0Ijo1
-MDAsInN0cm9rZVdpZHRoIjoxLjUsImljb25PcmRlciI6WyJzcGVlZCIsIm5mYyIsImFsYXJtIiwiYmx1
-ZXRvb3RoIiwiZG5kIiwidm9sdW1lIiwidnBuIiwiYmF0dGVyeV9zYXZlciIsImhvdHNwb3QiLCJhaXJw
-bGFuZSJdfSwiY3VzdG9tSWNvblBhY2siOnsicGFja05hbWUiOiJNeSBDdXN0b20gU1ZHIFBhY2siLCJ1
-c2VDdXN0b21TaWduYWwiOmZhbHNlLCJ1c2VDdXN0b21CYXR0ZXJ5IjpmYWxzZSwidGludE1vZGUiOiJt
-b25vY2hyb21lIiwic2lnbmFsQnlMZXZlbCI6e319LCJzaG93TmV0d29ya0JhZGdlIjp0cnVlLCJoaWRl
-TmV0d29ya0JhZGdlT25XaWZpIjp0cnVlLCJuZXR3b3JrQmFkZ2VUeXBlIjoiQXV0byIsInNob3dXaWZp
-QWN0aXZpdHkiOnRydWUsImRlcGxveW1lbnRNZXRob2QiOiJzaGl6dWt1X292ZXJsYXkiLCJhcHBQYWNr
-YWdlTmFtZSI6ImRldi5zdGF0dXNjcmFmdC5vbmV1aTkiLCJvdmVybGF5UGFja2FnZU5hbWUiOiJkZXYu
-c3RhdHVzY3JhZnQub25ldWk5LnN5c3RlbXVpLnJybyIsImFwcFZlcnNpb25Db2RlIjoxLCJibGFja2xp
-c3QiOnsibW9iaWxlIjp0cnVlLCJ3aWZpIjp0cnVlLCJiYXR0ZXJ5Ijp0cnVlLCJibHVldG9vdGgiOmZh
-bHNlLCJhbGFybV9jbG9jayI6ZmFsc2UsInZvbHVtZSI6ZmFsc2UsIm5mYyI6ZmFsc2UsInZwbiI6ZmFs
-c2V9LCJhdXRvSGlkZVN0b2NrSWNvbnMiOnRydWUsInF1aWNrU2V0dGluZ3MiOnsiZW5hYmxlZCI6dHJ1
-ZSwiaGlkZUFsbFN0b2NrUXNJY29ucyI6dHJ1ZSwiaGlkZVN0b2NrQmF0dGVyeVBlcmNlbnQiOnRydWUs
-ImV4dHJhSGlkZGVuU2xvdHMiOltdLCJtYXNrQmFja2Ryb3AiOmZhbHNlLCJ1c2VDdXN0b21Qb3NpdGlv
-biI6ZmFsc2UsIm9mZnNldFgiOjE0LCJvZmZzZXRZIjowLCJiYWNrZHJvcFRoZW1lIjoiYXV0byIsInBp
-eGVsQ29tcGF0IjpmYWxzZSwibWFza0NvbG9yTW9kZSI6ImF1dG9fdGhlbWUiLCJtYXNrQ3VzdG9tQ29s
-b3IiOiIjMDAwMDAwIiwibWFza09wYWNpdHkiOjkyLCJtYXNrRXh0cmFXaWR0aCI6MCwibWFza0hlaWdo
-dCI6MCwibWFza0Nvcm5lclJhZGl1cyI6OTksImhlYWRlckJhbm5lciI6eyJlbmFibGVkIjpmYWxzZSwi
-c291cmNlIjoiZ3JhZGllbnQiLCJpbWFnZURhdGFVcmwiOiIiLCJpbWFnZU5hbWUiOiIiLCJzb2xpZENv
-bG9yIjoiIzAwMDAwMCIsImdyYWRpZW50U3RhcnRDb2xvciI6IiMwRjE3MkEiLCJncmFkaWVudEVuZENv
-bG9yIjoiIzFENEVEOCIsImdyYWRpZW50QW5nbGUiOjEzNSwiaGVpZ2h0RHAiOjEwNCwib3BhY2l0eSI6
-MTAwLCJib3R0b21GYWRlUGVyY2VudCI6MzUsImNvcm5lclJhZGl1c0RwIjowLCJob3Jpem9udGFsTWFy
-Z2luRHAiOjAsIm9mZnNldFlEcCI6MCwiZGFya1NjcmltT3BhY2l0eSI6MjAsImNyb3BNb2RlIjoiY2Vu
-dGVyIiwicHJlc2VydmVBY3Rpb25CdXR0b25zIjp0cnVlLCJjdXRvdXRUb3BEcCI6NDYsImN1dG91dEhl
-aWdodERwIjo0OCwiY3V0b3V0V2lkdGhEcCI6MTYwLCJjdXRvdXRSaWdodE1hcmdpbkRwIjoxMiwiYWRh
-cHRpdmVTaGFkZUN1dG91dCI6dHJ1ZX19LCJkdWFsU3RhdHVzQmFyIjp7ImVuYWJsZWQiOmZhbHNlLCJs
-YXlvdXQiOiJjb3JlX3RvcCIsInJvd0dhcCI6Miwicm93U2NhbGUiOjAuNzgsImV4dHJhSGVpZ2h0Ijo2
-LCJkdWFsQ2xvY2tTaWRlIjp0cnVlLCJoaWRlQWxsTm90aWZpY2F0aW9uSWNvbnMiOmZhbHNlLCJjdXN0
-b21Ob3RpZmljYXRpb25JY29ucyI6dHJ1ZSwic2luZ2xlUm93U2hvd0FtUG0iOmZhbHNlLCJzaW5nbGVS
-b3dTaG93RGF0ZSI6ZmFsc2UsImNsb2NrU2hvd0FtUG0iOmZhbHNlLCJjbG9ja1Nob3dTZWNvbmRzIjpm
-YWxzZSwiY2xvY2syNEhvdXJNb2RlIjoic3lzdGVtIiwiaWdub3JlZE5vdGlmaWNhdGlvblBhY2thZ2Vz
-IjpbXSwic2luZ2xlUm93Tm90aWZPZmZzZXRYIjo1OCwic2luZ2xlUm93Tm90aWZPZmZzZXRZIjowLCJj
-bG9ja0xheW91dCI6ImNsb2NrX3RvcF9kYXRlX2JvdHRvbSIsImNsb2NrRGF0ZUZvcm1hdCI6InNob3J0
-X2RheV9kYXRlIiwiY2xvY2tDdXN0b21EYXRlUGF0dGVybiI6IkVFRSwgTU1NIGQiLCJjbG9ja05vdGlm
-aWNhdGlvbkNvbG9yTW9kZSI6ImFwcF90aW50ZWQiLCJzaG93TGl2ZU5vdGlmaWNhdGlvblBpbGwiOnRy
-dWUsImNsb2NrRm9udFNpemUiOjEzLjUsImNsb2NrTm90aWZJY29uU2l6ZSI6MTUsImNsb2NrT2Zmc2V0
-WCI6MTQsImNsb2NrT2Zmc2V0WSI6MH0sImN1c3RvbUxvZ28iOnsiZW5hYmxlZCI6ZmFsc2UsImxvZ29J
-ZCI6ImJhdG1hbiIsInBvc2l0aW9uIjoibGVmdF9vZl9jbG9jayIsInNpemUiOjE2LCJjb2xvck1vZGUi
-OiJhZGFwdGl2ZSIsImN1c3RvbUNvbG9yIjoiI0ZBQ0MxNSJ9LCJpY29uUmVuZGVyaW5nIjp7InNob3dE
-ZWJ1Z1dpcmVmcmFtZXMiOmZhbHNlLCJzaG93Qm91bmRpbmdCb3hlcyI6dHJ1ZSwic2hvd0FsaWdubWVu
-dEd1aWRlcyI6dHJ1ZSwic2hvd0ZvbnRNZXRyaWNzIjp0cnVlLCJzaG93RGltZW5zaW9uTGFiZWxzIjp0
-cnVlLCJyZWZlcmVuY2VGb250U2l6ZURwIjoxMywiZGVuc2l0eVNjYWxlIjoxLCJzY29wZSI6ImFsbCJ9
-LCJvdmVybGF5QmVoYXZpb3IiOnsiaGlkZUluRnVsbHNjcmVlbiI6dHJ1ZSwiaGlkZUluTGFuZHNjYXBl
-IjpmYWxzZSwiaGlkZU9uTG9ja1NjcmVlbiI6ZmFsc2UsImF1dG9TdGFydE9uQm9vdCI6dHJ1ZSwiYnVy
-bkluUHJvdGVjdGlvbiI6dHJ1ZSwiYWRhcHRpdmVDb250cmFzdE1vZGUiOiJhdXRvIn0sIm1lZGlhUGxh
-eWVyIjp7ImVuYWJsZWQiOnRydWUsInRoZW1lIjoiYWxidW1fYXJ0IiwiY3VzdG9tQWNjZW50Q29sb3Ii
-OiIjM0I4MkY2IiwibGF5b3V0IjoiZXhwYW5kZWQiLCJjb3JuZXJSYWRpdXNEcCI6MjgsIm9wYWNpdHki
-Ojk2LCJzaG93QWxidW1BcnQiOnRydWUsInNob3dQcm9ncmVzc0JhciI6dHJ1ZSwicHJvZ3Jlc3NCYXJT
-dHlsZSI6Im9uZXVpX3dhdmUiLCJwcm9ncmVzc1RodW1iU3R5bGUiOiJwaWxsIiwicHJvZ3Jlc3NDb2xv
-ck1vZGUiOiJhdXRvIiwicHJvZ3Jlc3NDdXN0b21Db2xvciI6IiMzOEJERjgiLCJwcm9ncmVzc0Jhckhl
-aWdodERwIjo0LCJzaG93UHJvZ3Jlc3NUaW1lc3RhbXBzIjp0cnVlLCJhdXRvRGlzbWlzc1NlYyI6MH0s
-IndlYXRoZXJCYWRnZSI6eyJlbmFibGVkIjpmYWxzZSwiaWNvblN0eWxlIjoiY29sb3JfZHluYW1pYyIs
-ImRpc3BsYXlNb2RlIjoiaWNvbl90ZW1wIiwicG9zaXRpb24iOiJyaWdodF9zdGF0dXMiLCJ1bml0Ijoi
-ZiIsInNob3dVbml0TGV0dGVyIjpmYWxzZSwibG9jYXRpb25Nb2RlIjoiYXV0byIsIm1hbnVhbENpdHki
-OiIiLCJsYXRpdHVkZSI6bnVsbCwibG9uZ2l0dWRlIjpudWxsLCJyZXNvbHZlZExvY2F0aW9uTmFtZSI6
-IiIsInJlZnJlc2hJbnRlcnZhbE1pbnV0ZXMiOjMwLCJzaXplRHAiOjE0LCJ0ZW1wRm9udFNpemVEcCI6
-MCwiaWNvblRlbXBHYXBEcCI6MiwiaWNvblNpZGUiOiJpY29uX2ZpcnN0Iiwib2Zmc2V0WURwIjowLCJj
-b2xvck1vZGUiOiJhZGFwdGl2ZSIsImN1c3RvbUNvbG9yIjoiIzM4QkRGOCJ9LCJzdGF0dXNCYXJCYWNr
-ZHJvcCI6eyJlbmFibGVkIjpmYWxzZSwiY29sb3IiOiIjMDAwMDAwIiwib3BhY2l0eSI6MTAwLCJoZWln
-aHREcCI6MCwib2Zmc2V0WURwIjowLCJib3R0b21Db3JuZXJSYWRpdXNEcCI6MCwiaG9yaXpvbnRhbE1h
-cmdpbkRwIjowLCJib3R0b21Cb3JkZXJFbmFibGVkIjpmYWxzZSwiZm9yY2VMaWdodEljb25zIjp0cnVl
-fSwibG9ja1NjcmVlbiI6eyJtb2RlIjoic2hvd19hbGwiLCJzaG93UmlnaHRDbHVzdGVyIjp0cnVlLCJz
-aG93TGVmdENsb2NrIjp0cnVlLCJzaG93Q3VzdG9tTG9nbyI6dHJ1ZSwic2hvd1dlYXRoZXJCYWRnZSI6
-dHJ1ZSwic2hvd05vdGlmaWNhdGlvbnMiOmZhbHNlLCJzaG93QmFja2Ryb3BCYXIiOnRydWUsIm9wYWNp
-dHkiOjEwMCwiaGlkZU9uQWx3YXlzT25EaXNwbGF5Ijp0cnVlLCJoaWRlQ2hhcmdpbmdFZmZlY3RzIjpm
-YWxzZX19
-""".trimIndent()
-
     private val cachedDefaultExportedConfig: StatusBarConfig by lazy {
-        try {
-            val raw = String(
-                Base64.decode(DEFAULT_EXPORTED_CONFIG_B64, Base64.DEFAULT),
-                Charsets.UTF_8
-            )
-            fromJson(raw)
-        } catch (_: Throwable) {
-            StatusBarConfig()
-        }
+        StatusBarConfig(
+            presetId = "oneui9_refined",
+            batteryChargingAnimation = "energy_sweep"
+        )
     }
 
     fun defaultExportedConfig(): StatusBarConfig = cachedDefaultExportedConfig

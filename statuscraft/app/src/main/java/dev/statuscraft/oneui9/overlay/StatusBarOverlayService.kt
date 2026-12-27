@@ -1598,7 +1598,7 @@ class StatusBarOverlayService : Service() {
     private val wattageTickRunnable = object : Runnable {
         override fun run() {
             if (!wattageTickerActive) return
-            if (!isOverlayEffectivelyVisibleForTickers() || !isCharging || !config.batteryTelemetry.showChargingWattage) {
+            if (!isOverlayEffectivelyVisibleForTickers() || !isCharging || !config.batteryTelemetry.showChargingWattage || config.hideBatteryIcon) {
                 stopWattageTicker()
                 return
             }
@@ -1627,7 +1627,8 @@ class StatusBarOverlayService : Service() {
         val shouldRun = isOverlayEffectivelyVisibleForTickers() &&
             isCharging &&
             !isBatteryFull &&
-            config.batteryTelemetry.showChargingWattage
+            config.batteryTelemetry.showChargingWattage &&
+            !config.hideBatteryIcon
         if (shouldRun && !wattageTickerActive) {
             wattageTickerActive = true
             chargingWatts = sampleChargingWatts()
@@ -3955,9 +3956,8 @@ class StatusBarOverlayService : Service() {
     private fun scheduleFallbackLiveCardAutoDismiss(mp: MediaPlayerConfig) {
         mainHandler.removeCallbacks(fallbackLiveCardAutoDismissRunnable)
         val secs = mp.autoDismissSec.coerceIn(0, 30)
-        val resolvedSecs = if (secs > 0) secs else 10
-        if (fallbackLiveCardView != null) {
-            mainHandler.postDelayed(fallbackLiveCardAutoDismissRunnable, resolvedSecs * 1000L)
+        if (fallbackLiveCardView != null && secs > 0) {
+            mainHandler.postDelayed(fallbackLiveCardAutoDismissRunnable, secs * 1000L)
         }
     }
 
@@ -5004,12 +5004,17 @@ class StatusBarOverlayService : Service() {
 
     private fun syncFallbackDynamicIslandLivePill() {
         val di = config.dynamicIsland
+        val fullIslandLive = config.usesDynamicIslandLiveActivities()
         val basePills = StatusCraftNotificationListener.activeLivePills
         val flashlightActive = di.enabled && di.showFlashlightEvent && OverlayRenderBus.flashlightActive
         val flashlightPill = if (flashlightActive) buildFlashlightLivePill() else null
         val pills = if (flashlightPill != null) basePills + flashlightPill else basePills
-        val primary = StatusCraftNotificationListener.activeLivePill ?: pills.firstOrNull()
-        val allowLiveOrFlashlight = config.usesDynamicIslandLiveActivities() ||
+        val primary = if (fullIslandLive) {
+            StatusCraftNotificationListener.activeLivePill ?: pills.firstOrNull()
+        } else {
+            flashlightPill
+        }
+        val allowLiveOrFlashlight = fullIslandLive ||
             (di.enabled && primary?.notificationKey == ISLAND_FLASHLIGHT_KEY)
         val shouldShow = !QuickSettingsOverlayService.isActive &&
             allowLiveOrFlashlight &&
@@ -5032,6 +5037,7 @@ class StatusBarOverlayService : Service() {
 
         val isOneUi95 = di.compactLiveStyle == "oneui95_now_island"
         val secondary = when {
+            !fullIslandLive -> null
             flashlightPill != null && primary.notificationKey != ISLAND_FLASHLIGHT_KEY -> flashlightPill
             !isOneUi95 && di.showSplitBubble && pills.size >= 2 ->
                 pills.firstOrNull { it.notificationKey != primary.notificationKey }
@@ -5087,6 +5093,10 @@ class StatusBarOverlayService : Service() {
             onTapPrimary = { tappedPill ->
                 if (tappedPill.notificationKey == ISLAND_FLASHLIGHT_KEY) {
                     turnOffFallbackFlashlight()
+                } else if (tappedPill.isMedia && !config.mediaPlayer.enabled) {
+                    if (!StatusCraftNotificationListener.openActiveLivePill(this)) {
+                        QuickSettingsOverlayService.expandNotificationsShade()
+                    }
                 } else {
                     handleToggleFallbackLiveActivityCard()
                 }
@@ -5576,15 +5586,20 @@ internal class LivePillTouchView(context: Context) : View(context) {
                         performClick()
                         val pill = StatusCraftNotificationListener.activeLivePill
                         val mediaCardEnabled = OverlayRenderBus.snapshot.config.mediaPlayer.enabled
-                        if (mediaCardEnabled &&
-                            pill != null &&
-                            pill.isMedia &&
-                            StatusCraftNotificationListener.activeMediaSnapshot != null
-                        ) {
-                            val toggled = QuickSettingsOverlayService.toggleFloatingMediaCard() ||
-                                QuickSettingsOverlayService.toggleFloatingLiveActivityCard() ||
-                                StatusBarOverlayService.toggleFallbackLiveActivityCard()
-                            if (!toggled) {
+                        if (pill != null && pill.isMedia) {
+                            if (mediaCardEnabled) {
+                                val toggled = (if (StatusCraftNotificationListener.activeMediaSnapshot != null) {
+                                    QuickSettingsOverlayService.toggleFloatingMediaCard()
+                                } else false) ||
+                                    QuickSettingsOverlayService.toggleFloatingLiveActivityCard() ||
+                                    StatusBarOverlayService.toggleFallbackLiveActivityCard()
+                                if (!toggled) {
+                                    val opened = StatusCraftNotificationListener.openActiveLivePill(context)
+                                    if (!opened) {
+                                        QuickSettingsOverlayService.expandNotificationsShade()
+                                    }
+                                }
+                            } else {
                                 val opened = StatusCraftNotificationListener.openActiveLivePill(context)
                                 if (!opened) {
                                     QuickSettingsOverlayService.expandNotificationsShade()

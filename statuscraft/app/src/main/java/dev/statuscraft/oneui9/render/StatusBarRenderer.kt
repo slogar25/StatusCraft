@@ -160,6 +160,22 @@ object StatusBarRenderer {
 
     private val colorCache = LruCache<String, Int>(128)
     private val svgPathCache = LruCache<String, Path>(256)
+    private val svgViewBoxOriginCache = LruCache<String, FloatArray>(64)
+    private val VIEWBOX_SPLIT_REGEX = Regex("\\s+|,")
+
+    private fun parseViewBoxOrigin(viewBox: String): FloatArray {
+        val key = viewBox.trim()
+        if (key.isEmpty()) return floatArrayOf(0f, 0f)
+        synchronized(svgViewBoxOriginCache) {
+            svgViewBoxOriginCache.get(key)?.let { return it }
+        }
+        val parts = key.split(VIEWBOX_SPLIT_REGEX).mapNotNull { it.toFloatOrNull() }
+        val origin = if (parts.size >= 4) floatArrayOf(parts[0], parts[1]) else floatArrayOf(0f, 0f)
+        synchronized(svgViewBoxOriginCache) {
+            svgViewBoxOriginCache.put(key, origin)
+        }
+        return origin
+    }
 
     private val threadLocalDateFormats = object : ThreadLocal<LinkedHashMap<String, SimpleDateFormat>>() {
         override fun initialValue(): LinkedHashMap<String, SimpleDateFormat> =
@@ -298,9 +314,10 @@ object StatusBarRenderer {
     }
 
     fun shouldShowBatteryTemperature(config: StatusBarConfig, sim: SimulationState): Boolean {
-        if (sim.showBatteryTemperature) return true
+        if (config.hideBatteryIcon) return false
         val bt = config.batteryTelemetry
         if (!bt.showTemperature) return false
+        if (sim.showBatteryTemperature) return true
         return when (bt.temperatureVisibility) {
             "charging" -> sim.isCharging
             "warm" -> sim.batteryTemperatureC >= 38
@@ -321,7 +338,7 @@ object StatusBarRenderer {
         }
 
     fun shouldShowChargingWattage(config: StatusBarConfig, sim: SimulationState): Boolean =
-        config.batteryTelemetry.showChargingWattage && sim.isCharging && sim.chargingWatts >= 0.5f
+        !config.hideBatteryIcon && config.batteryTelemetry.showChargingWattage && sim.isCharging && sim.chargingWatts >= 0.5f
 
     fun formatChargingWattage(watts: Float): String {
         val clamped = watts.coerceIn(0f, 200f)
@@ -621,7 +638,7 @@ object StatusBarRenderer {
         }
         val densityScale = config.iconRendering.densityScale.coerceIn(0.5f, 1.8f)
         val clampedSpacing = (config.iconSpacing.coerceIn(0, 16) * densityScale).coerceIn(0f, 22f)
-        val sysGapDp = max(2.0f, clampedSpacing * 0.72f)
+        val sysGapDp = max(2.5f, clampedSpacing * 0.72f)
         val sysGaps = max(0, sysCount - 1)
         val sysClusterW = if (sys.enabled && sysCount > 0) sysW + sysGapDp * sysGaps else 0f
         val logoPos = config.customLogo.position
@@ -1148,7 +1165,7 @@ object StatusBarRenderer {
         val ir = config.iconRendering
         if (ir.showFontMetrics) {
             val capDp = ir.referenceFontSizeDp.coerceIn(10f, 18f) * 0.72f
-            val capHalf = dp(density, capDp) * (if (config.dualStatusBar.enabled) config.dualStatusBar.rowScale.coerceIn(0.6f, 0.95f) else 1f) / 2f
+            val capHalf = dp(density, capDp) * scaleFactor.coerceIn(0.5f, 1.5f) / 2f
             val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(40, 16, 185, 129)
                 style = Paint.Style.FILL
@@ -1897,7 +1914,7 @@ object StatusBarRenderer {
         if (isDualCenter) {
             val (topCenterY, bottomCenterY, rowScale) = resolveDualRowMetrics(height, density, config)
             val clockSizeDp = (config.dualStatusBar.clockFontSize.coerceIn(9f, 20f) * rowScale * clockFontScale).coerceIn(9f, 24f)
-            val dateSizeDp = (clockSizeDp * 0.88f).coerceIn(8.5f, 20f)
+            val dateSizeDp = (clockSizeDp * 0.88f).coerceIn(8.5f, 21f)
             val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = adaptiveFg
                 alpha = 255
@@ -2226,6 +2243,19 @@ object StatusBarRenderer {
             )
             textAlign = Paint.Align.CENTER
         }
+        val insidePctScale = pctScale.coerceIn(0.75f, 1.30f) * batFontScale.coerceIn(0.85f, 1.15f)
+        fun drawPackInsidePercent(baseSizeDp: Float, centerX: Float, centerY: Float) {
+            val miniTxt = Paint(insideTextPaint).apply {
+                color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
+                textSize = dp(density, baseSizeDp * insidePctScale)
+            }
+            val label = "$pct"
+            val tw = miniTxt.measureText(label)
+            val drawCx = centerX + pctOffsetXPx
+            val drawCy = centerY + pctOffsetYPx
+            applyBatteryPercentGradient(miniTxt, config, drawCx - tw / 2f, drawCx + tw / 2f)
+            canvas.drawText(label, drawCx, centeredBaselineY(drawCy, miniTxt), miniTxt)
+        }
 
         val bt = config.batteryTelemetry
         val showWatts = shouldShowChargingWattage(config, sim)
@@ -2342,9 +2372,7 @@ object StatusBarRenderer {
             when (config.batteryStyle) {
                 "text_only" -> {
                     val label = formatBatteryPercentLabel(pct, sim.isCharging, bps, allowChargingBolt = true)
-                    val textOnlyColor = if (pctColorMode == "adaptive" && !bps.isDefault()) {
-                        adaptiveFg
-                    } else if (pctHasCustomColor) {
+                    val textOnlyColor = if (pctHasCustomColor) {
                         pctTextColor
                     } else {
                         baseColor
@@ -2427,7 +2455,7 @@ object StatusBarRenderer {
                     if (!suppressPercentText && config.batteryPercentMode == "inside") {
                         val centerTxt = Paint(insideTextPaint).apply {
                             color = if (pctHasCustomColor) pctTextColor else adaptiveFg
-                            textSize = dp(density, 6.8f * pctScale.coerceIn(0.75f, 1.30f))
+                            textSize = dp(density, 6.8f * insidePctScale)
                         }
                         val label = "$pct"
                         val tw = centerTxt.measureText(label)
@@ -2554,11 +2582,7 @@ object StatusBarRenderer {
                         canvas.restore()
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
-                        val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
-                            textSize = dp(density, 6.4f)
-                        }
-                        canvas.drawText("$pct", batLeft + iconW / 2f, centeredBaselineY(height / 2f + dp(density, 0.8f), miniTxt), miniTxt)
+                        drawPackInsidePercent(6.4f, batLeft + iconW / 2f, height / 2f + dp(density, 0.8f))
                     }
                 }
 
@@ -2626,11 +2650,7 @@ object StatusBarRenderer {
                         canvas.restore()
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
-                        val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
-                            textSize = dp(density, 6.2f)
-                        }
-                        canvas.drawText("$pct", batLeft + iconW / 2f, centeredBaselineY(height / 2f + dp(density, 0.7f), miniTxt), miniTxt)
+                        drawPackInsidePercent(6.2f, batLeft + iconW / 2f, height / 2f + dp(density, 0.7f))
                     }
                 }
 
@@ -2701,11 +2721,7 @@ object StatusBarRenderer {
                         canvas.restore()
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
-                        val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
-                            textSize = dp(density, 6.2f)
-                        }
-                        canvas.drawText("$pct", batLeft + iconW / 2f, centeredBaselineY(height / 2f + dp(density, 0.8f), miniTxt), miniTxt)
+                        drawPackInsidePercent(6.2f, batLeft + iconW / 2f, height / 2f + dp(density, 0.8f))
                     }
                 }
 
@@ -2792,11 +2808,7 @@ object StatusBarRenderer {
                         canvas.restore()
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
-                        val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
-                            textSize = dp(density, 7.2f)
-                        }
-                        canvas.drawText("$pct", batLeft + iconW * 0.43f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
+                        drawPackInsidePercent(7.2f, batLeft + iconW * 0.43f, height / 2f)
                     }
                 }
 
@@ -2872,11 +2884,7 @@ object StatusBarRenderer {
                         canvas.restore()
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
-                        val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
-                            textSize = dp(density, 7.0f)
-                        }
-                        canvas.drawText("$pct", batLeft + iconW * 0.43f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
+                        drawPackInsidePercent(7.0f, batLeft + iconW * 0.43f, height / 2f)
                     }
                 }
 
@@ -2940,11 +2948,7 @@ object StatusBarRenderer {
                         canvas.restore()
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
-                        val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
-                            textSize = dp(density, 7.2f)
-                        }
-                        canvas.drawText("$pct", batLeft + iconW * 0.43f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
+                        drawPackInsidePercent(7.2f, batLeft + iconW * 0.43f, height / 2f)
                     }
                 }
 
@@ -3023,11 +3027,7 @@ object StatusBarRenderer {
                         Paint(Paint.ANTI_ALIAS_FLAG).apply { color = adaptiveFg; alpha = 195 }
                     )
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
-                        val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
-                            textSize = dp(density, 7.2f)
-                        }
-                        canvas.drawText("$pct", batLeft + bodyW / 2f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
+                        drawPackInsidePercent(7.2f, batLeft + bodyW / 2f, height / 2f)
                     }
                 }
 
@@ -3091,11 +3091,7 @@ object StatusBarRenderer {
                         canvas.restore()
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
-                        val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
-                            textSize = dp(density, 7.0f)
-                        }
-                        canvas.drawText("$pct", batLeft + iconW * 0.44f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
+                        drawPackInsidePercent(7.0f, batLeft + iconW * 0.44f, height / 2f)
                     }
                 }
 
@@ -3140,11 +3136,7 @@ object StatusBarRenderer {
                         canvas.restore()
                     }
                     if (!suppressPercentText && config.batteryPercentMode == "inside" && !sim.isCharging) {
-                        val miniTxt = Paint(insideTextPaint).apply {
-                            color = if (pctHasCustomColor) pctTextColor else if (pct >= 55) insideTextColor else adaptiveFg
-                            textSize = dp(density, 7.0f)
-                        }
-                        canvas.drawText("$pct", batLeft + iconW * 0.44f, centeredBaselineY(height / 2f, miniTxt), miniTxt)
+                        drawPackInsidePercent(7.0f, batLeft + iconW * 0.44f, height / 2f)
                     }
                 }
 
@@ -3549,9 +3541,9 @@ object StatusBarRenderer {
             val badgeOffsetXPx = dp(density, badgeOv.offsetXDp.coerceIn(-16, 16).toFloat())
             val badgeOffsetYPx = dp(density, badgeOv.offsetYDp.coerceIn(-6, 6).toFloat())
             leftEdge -= dp(density, 3.5f)
-            val badgePaint = Paint(fgPaint).apply {
+            val badgePaint = Paint(sigFgPaint).apply {
                 if (badgeOv.colorMode == "custom") {
-                    color = safeColor(badgeOv.customColor, fgPaint.color)
+                    color = safeColor(badgeOv.customColor, sigFgPaint.color)
                 }
                 textSize = dp(density, 10.8f * badgeScale * resolveFontScale(config, StatusBarFontSlot.GENERAL))
                 typeface = resolveStatusTypeface(config, config.systemIcons.fontWeight, StatusBarFontSlot.GENERAL)
@@ -4380,7 +4372,9 @@ object StatusBarRenderer {
         val sysTf = resolveStatusTypeface(config, sys.fontWeight, StatusBarFontSlot.GENERAL)
         val sysFontScale = resolveFontScale(config, StatusBarFontSlot.GENERAL)
         val sysStroke = sys.strokeWidth.coerceIn(0.8f, 2.6f)
-        val gap = dp(density, max(2.5f, config.iconSpacing.coerceIn(0, 16) * 0.72f))
+        val densityScale = config.iconRendering.densityScale.coerceIn(0.5f, 1.8f)
+        val clampedSpacing = (config.iconSpacing.coerceIn(0, 16) * densityScale).coerceIn(0f, 22f)
+        val gap = dp(density, max(2.5f, clampedSpacing * 0.72f))
         var cursorX = rightEdge
         val cy = height / 2f
 
@@ -7475,72 +7469,6 @@ object StatusBarRenderer {
                     canvas.restore()
                 }
             }
-            "clock_top_notifs_bottom" -> {
-                val chip = config.dualStatusBar.clockChip
-                val chipInsetPx = dp(density, clockChipInsetDp(chip))
-                val timeW = timePaint.measureText(sim.timeText)
-                val dateW = datePaint.measureText(dateStr)
-                val topLead = (if (hasLeftBeforeClockWeather) leftWeatherWPx + itemGap else 0f) +
-                    (if (hasLeftLogo) logoW + itemGap else 0f)
-                val botLead = if (hasLeftBottomLogo) logoW + itemGap else 0f
-                val chipLeftContent = startX + min(topLead, botLead) + chipInsetPx
-                val chipRightContent = max(startX + topLead + chipInsetPx + timeW, startX + botLead + chipInsetPx + dateW)
-                if (chip.enabled) {
-                    drawClockChipBackground(
-                        canvas = canvas,
-                        contentLeft = chipLeftContent,
-                        contentRight = chipRightContent,
-                        contentTop = topCenterY - timePaint.textSize * 0.48f,
-                        contentBottom = bottomCenterY + datePaint.textSize * 0.48f,
-                        containerHeight = height,
-                        density = density,
-                        chip = chip,
-                        adaptiveFg = adaptiveFg,
-                        darkBackdrop = sim.darkBackdrop
-                    )
-                }
-                var topX = startX
-                if (hasLeftBeforeClockWeather) {
-                    drawWeatherBadgeLeftAnchored(canvas, topX, topCenterY, density, config, sim, adaptiveFg, rowScale)
-                    topX += leftWeatherWPx + itemGap
-                }
-                if (hasLeftLogo) {
-                    drawCustomLogoRightAnchored(canvas, topX + logoW, topCenterY, density, config, adaptiveFg)
-                    topX += logoW + itemGap
-                }
-                topX += chipInsetPx
-                applyClockTextStyle(timePaint, config, adaptiveFg, topX, timeW)
-                canvas.drawText(sim.timeText, topX, centeredBaselineY(topCenterY, timePaint), timePaint)
-                topX += timeW + chipInsetPx
-                if (hasRightLogo) {
-                    topX += itemGap
-                    drawCustomLogoRightAnchored(canvas, topX + logoW, topCenterY, density, config, adaptiveFg)
-                    topX += logoW
-                }
-                if (hasLeftAfterClockWeather) {
-                    topX += itemGap
-                    drawWeatherBadgeLeftAnchored(canvas, topX, topCenterY, density, config, sim, adaptiveFg, rowScale)
-                    topX += leftWeatherWPx
-                }
-                val row1W = topX - startX
-
-                var x = startX
-                if (hasLeftBottomLogo) {
-                    drawCustomLogoRightAnchored(canvas, x + logoW, bottomCenterY, density, config, adaptiveFg)
-                    x += logoW + itemGap
-                }
-                x += chipInsetPx
-                applyDateTextStyle(datePaint, config, adaptiveFg, x, dateW)
-                canvas.drawText(dateStr, x, centeredBaselineY(bottomCenterY, datePaint), datePaint)
-                x += dateW + chipInsetPx
-                if (hasLeftBottomWeather) {
-                    x += itemGap
-                    drawWeatherBadgeLeftAnchored(canvas, x, bottomCenterY, density, config, sim, adaptiveFg, rowScale)
-                    x += leftWeatherWPx
-                }
-                val row2W = x - startX
-                drawSideAlertsBesideStack(max(row1W, row2W))
-            }
             "logo_top_clock_bottom" -> {
                 val chip = config.dualStatusBar.clockChip
                 val chipInsetPx = dp(density, clockChipInsetDp(chip))
@@ -8430,8 +8358,13 @@ object StatusBarRenderer {
         canvas.save()
         canvas.translate(left, top)
         canvas.scale(sx, sy)
+        val origin = parseViewBoxOrigin(icon.viewBox)
+        if (origin[0] != 0f || origin[1] != 0f) {
+            canvas.translate(-origin[0], -origin[1])
+        }
         icon.paths.forEach { sp ->
             val path = getOrParseSvgPath(sp.d) ?: return@forEach
+            val pathOpacity = sp.opacity?.toFloatOrNull()?.coerceIn(0f, 1f) ?: 1f
             val hasStroke = !sp.stroke.isNullOrBlank() && sp.stroke != "none"
             val drawFill = sp.fill != "none" && (!sp.fill.isNullOrBlank() || !hasStroke)
             if (drawFill) {
@@ -8439,6 +8372,9 @@ object StatusBarRenderer {
                 importedFillPaint.style = Paint.Style.FILL
                 if (tintMode == "preserve" && !sp.fill.isNullOrBlank()) {
                     importedFillPaint.color = safeColor(sp.fill, tintPaint.color)
+                }
+                if (pathOpacity < 0.999f) {
+                    importedFillPaint.alpha = (importedFillPaint.alpha * pathOpacity).roundToInt().coerceIn(0, 255)
                 }
                 canvas.drawPath(path, importedFillPaint)
             }
@@ -8450,6 +8386,9 @@ object StatusBarRenderer {
                 importedStrokePaint.strokeWidth = sp.strokeWidth?.toFloatOrNull() ?: 1.8f
                 if (tintMode == "preserve") {
                     importedStrokePaint.color = safeColor(sp.stroke!!, tintPaint.color)
+                }
+                if (pathOpacity < 0.999f) {
+                    importedStrokePaint.alpha = (importedStrokePaint.alpha * pathOpacity).roundToInt().coerceIn(0, 255)
                 }
                 canvas.drawPath(path, importedStrokePaint)
             }

@@ -3215,9 +3215,8 @@ class QuickSettingsOverlayService : AccessibilityService() {
     private fun scheduleLiveCardAutoDismiss(mp: MediaPlayerConfig) {
         mainHandler.removeCallbacks(liveCardAutoDismissRunnable)
         val secs = mp.autoDismissSec.coerceIn(0, 30)
-        val resolvedSecs = if (secs > 0) secs else 10
-        if (liveCardView != null) {
-            mainHandler.postDelayed(liveCardAutoDismissRunnable, resolvedSecs * 1000L)
+        if (liveCardView != null && secs > 0) {
+            mainHandler.postDelayed(liveCardAutoDismissRunnable, secs * 1000L)
         }
     }
 
@@ -3789,12 +3788,17 @@ class QuickSettingsOverlayService : AccessibilityService() {
     ) {
         val cfg = snap.config
         val di = cfg.dynamicIsland
+        val fullIslandLive = cfg.usesDynamicIslandLiveActivities()
         val basePills = StatusCraftNotificationListener.activeLivePills
         val flashlightActive = di.enabled && di.showFlashlightEvent && (torchEnabled || OverlayRenderBus.flashlightActive)
         val flashlightPill = if (flashlightActive) buildFlashlightLivePill() else null
         val pills = if (flashlightPill != null) basePills + flashlightPill else basePills
-        val primary = StatusCraftNotificationListener.activeLivePill ?: pills.firstOrNull()
-        val allowLiveOrFlashlight = cfg.usesDynamicIslandLiveActivities() ||
+        val primary = if (fullIslandLive) {
+            StatusCraftNotificationListener.activeLivePill ?: pills.firstOrNull()
+        } else {
+            flashlightPill
+        }
+        val allowLiveOrFlashlight = fullIslandLive ||
             (di.enabled && primary?.notificationKey == ISLAND_FLASHLIGHT_KEY)
         val shouldShow = snap.running &&
             allowLiveOrFlashlight &&
@@ -3820,6 +3824,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
         val isOneUi95 = di.compactLiveStyle == "oneui95_now_island"
         val secondary = when {
+            !fullIslandLive -> null
             flashlightPill != null && primary.notificationKey != ISLAND_FLASHLIGHT_KEY -> flashlightPill
             !isOneUi95 && di.showSplitBubble && pills.size >= 2 ->
                 pills.firstOrNull { it.notificationKey != primary.notificationKey }
@@ -3853,10 +3858,15 @@ class QuickSettingsOverlayService : AccessibilityService() {
             onTapPrimary = { tappedPill ->
                 if (tappedPill.notificationKey == ISLAND_FLASHLIGHT_KEY) {
                     turnOffFlashlight()
-                } else if (tappedPill.isMedia && OverlayRenderBus.snapshot.config.mediaPlayer.enabled &&
-                    StatusCraftNotificationListener.activeMediaSnapshot != null
-                ) {
-                    handleToggleMediaCard(allowDemoPreview = false)
+                } else if (tappedPill.isMedia) {
+                    val mpEnabled = OverlayRenderBus.snapshot.config.mediaPlayer.enabled
+                    if (mpEnabled && StatusCraftNotificationListener.activeMediaSnapshot != null) {
+                        handleToggleMediaCard(allowDemoPreview = false)
+                    } else if (mpEnabled) {
+                        handleToggleLiveActivityCard()
+                    } else if (!StatusCraftNotificationListener.openActiveLivePill(this)) {
+                        expandNotificationsShade()
+                    }
                 } else {
                     handleToggleLiveActivityCard()
                 }
@@ -7160,12 +7170,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         val pill = StatusCraftNotificationListener.activeLivePill
                         val mp = OverlayRenderBus.snapshot.config.mediaPlayer
-                        if (mp.enabled &&
-                            pill != null &&
-                            pill.isMedia &&
-                            StatusCraftNotificationListener.activeMediaSnapshot != null
-                        ) {
-                            handleToggleMediaCard()
+                        if (pill != null && pill.isMedia) {
+                            if (mp.enabled && StatusCraftNotificationListener.activeMediaSnapshot != null) {
+                                handleToggleMediaCard()
+                            } else if (mp.enabled) {
+                                handleToggleLiveActivityCard()
+                            } else if (!StatusCraftNotificationListener.openActiveLivePill(this@QuickSettingsOverlayService)) {
+                                expandNotificationsShade()
+                            }
                         } else if (pill != null) {
                             handleToggleLiveActivityCard()
                         }

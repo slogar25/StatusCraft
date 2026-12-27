@@ -52,6 +52,8 @@ object SvgPathParser {
 
         var vw = 24f
         var vh = 24f
+        var minX = 0f
+        var minY = 0f
         var viewBox = "0 0 24 24"
         val paths = mutableListOf<SvgVectorPath>()
         val styleStack = ArrayDeque<StyleFrame>()
@@ -74,7 +76,15 @@ object SvgPathParser {
                 val curFill = if (rawFill != null) normalizeSvgColor(rawFill) else parent.fill
                 val curStroke = if (rawStroke != null) normalizeSvgColor(rawStroke) else parent.stroke
                 val curStrokeW = attr(parser, "stroke-width") ?: attr(parser, "android:strokeWidth") ?: parent.strokeWidth
-                val curOpacity = attr(parser, "opacity") ?: attr(parser, "fill-opacity") ?: attr(parser, "android:fillAlpha") ?: parent.opacity
+                val ownOp = attr(parser, "opacity")?.toFloatOrNull()?.coerceIn(0f, 1f)
+                val ownFillOp = (attr(parser, "fill-opacity") ?: attr(parser, "android:fillAlpha"))?.toFloatOrNull()?.coerceIn(0f, 1f)
+                val parentOp = parent.opacity?.toFloatOrNull()?.coerceIn(0f, 1f)
+                val combinedOp: Float? = if (parentOp == null && ownOp == null && ownFillOp == null) {
+                    null
+                } else {
+                    ((parentOp ?: 1f) * (ownOp ?: 1f) * (ownFillOp ?: 1f)).coerceIn(0f, 1f)
+                }
+                val curOpacity = combinedOp?.takeIf { it < 0.999f }?.toString()
                 styleStack.addLast(StyleFrame(curFill, curStroke, curStrokeW, curOpacity))
 
                 when (tag) {
@@ -83,6 +93,8 @@ object SvgPathParser {
                         if (!vb.isNullOrBlank()) {
                             val parts = vb.trim().split(VIEWBOX_SPLIT_REGEX).mapNotNull { it.toFloatOrNull() }
                             if (parts.size == 4 && parts[2] > 0f && parts[3] > 0f) {
+                                minX = parts[0]
+                                minY = parts[1]
                                 vw = parts[2]
                                 vh = parts[3]
                                 viewBox = "${parts[0]} ${parts[1]} ${parts[2]} ${parts[3]}"
@@ -159,7 +171,7 @@ object SvgPathParser {
             event = parser.next()
         }
 
-        val xml = buildVectorDrawableXml(vw, vh, paths, tintMode)
+        val xml = buildVectorDrawableXml(vw, vh, paths, tintMode, minX, minY)
         return ImportedSvgIcon(
             id = UUID.randomUUID().toString(),
             filename = filename,
@@ -173,9 +185,12 @@ object SvgPathParser {
     }
 
     fun rebuildTintMode(icon: ImportedSvgIcon, tintMode: String): ImportedSvgIcon {
+        val parts = icon.viewBox.trim().split(VIEWBOX_SPLIT_REGEX).mapNotNull { it.toFloatOrNull() }
+        val minX = if (parts.size >= 2) parts[0] else 0f
+        val minY = if (parts.size >= 2) parts[1] else 0f
         return icon.copy(
             tintMode = tintMode,
-            rawVectorXml = buildVectorDrawableXml(icon.viewportWidth, icon.viewportHeight, icon.paths, tintMode)
+            rawVectorXml = buildVectorDrawableXml(icon.viewportWidth, icon.viewportHeight, icon.paths, tintMode, minX, minY)
         )
     }
 
@@ -254,16 +269,24 @@ object SvgPathParser {
         vw: Float,
         vh: Float,
         paths: List<SvgVectorPath>,
-        tintMode: String
+        tintMode: String,
+        minX: Float = 0f,
+        minY: Float = 0f
     ): String {
         val pathNodes = paths.joinToString("\n") { p ->
             val hasStroke = !p.stroke.isNullOrBlank() && p.stroke != "none"
             val hasFill = !p.fill.isNullOrBlank() && p.fill != "none"
+            val op = p.opacity?.toFloatOrNull()?.coerceIn(0f, 1f)
             val fillAttr = if (tintMode == "monochrome") {
                 if (hasFill || !hasStroke) "android:fillColor=\"#FFFFFFFF\"" else ""
             } else {
                 val fill = p.fill?.takeUnless { it.equals("currentColor", ignoreCase = true) } ?: "#FFFFFFFF"
                 if (fill == "none") "" else "android:fillColor=\"${escapeXmlAttr(fill)}\""
+            }
+            val fillAlphaAttr = if (fillAttr.isNotEmpty() && op != null && op < 0.999f) {
+                " android:fillAlpha=\"$op\""
+            } else {
+                ""
             }
             val strokeAttr = if (hasStroke) {
                 val sc = if (tintMode == "monochrome") {
@@ -272,11 +295,21 @@ object SvgPathParser {
                     p.stroke?.takeUnless { it.equals("currentColor", ignoreCase = true) } ?: "#FFFFFFFF"
                 }
                 val sw = p.strokeWidth ?: "1.8"
-                " android:strokeColor=\"${escapeXmlAttr(sc)}\" android:strokeWidth=\"${escapeXmlAttr(sw)}\""
+                val strokeAlphaAttr = if (op != null && op < 0.999f) {
+                    " android:strokeAlpha=\"$op\""
+                } else {
+                    ""
+                }
+                " android:strokeColor=\"${escapeXmlAttr(sc)}\" android:strokeWidth=\"${escapeXmlAttr(sw)}\"$strokeAlphaAttr"
             } else {
                 ""
             }
-            "    <path $fillAttr$strokeAttr android:pathData=\"${escapeXmlAttr(p.d)}\" />"
+            "    <path $fillAttr$fillAlphaAttr$strokeAttr android:pathData=\"${escapeXmlAttr(p.d)}\" />"
+        }
+        val body = if (minX != 0f || minY != 0f) {
+            "    <group android:translateX=\"${-minX}\" android:translateY=\"${-minY}\">\n$pathNodes\n    </group>"
+        } else {
+            pathNodes
         }
         return """<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -284,7 +317,7 @@ object SvgPathParser {
     android:height="24dp"
     android:viewportWidth="$vw"
     android:viewportHeight="$vh">
-$pathNodes
+$body
 </vector>"""
     }
 }

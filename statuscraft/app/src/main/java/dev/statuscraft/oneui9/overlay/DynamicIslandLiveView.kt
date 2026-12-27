@@ -1442,9 +1442,12 @@ internal class DynamicIslandLiveView(
                         lastSwipeDirection = if (isSwipeLeft) 1 else -1
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         val p = primaryPill
+                        val isOneUi95MultiActivity = lastConfig.compactLiveStyle == "oneui95_now_island" &&
+                            StatusCraftNotificationListener.activeLivePills.size >= 2
                         if (lastConfig.enableCompactGestures &&
                             lastConfig.mediaSwipeSkipsTracks &&
-                            p != null && p.isMedia
+                            p != null && p.isMedia &&
+                            !isOneUi95MultiActivity
                         ) {
                             onSwipeMediaTrack(isSwipeLeft)
                         } else {
