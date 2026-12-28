@@ -3144,9 +3144,19 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
         style = android.graphics.Paint.Style.FILL
     }
     private val bitmapPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+    private val scrimPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.FILL
+    }
+    private val fadePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.FILL
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+    }
     private val guidePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         style = android.graphics.Paint.Style.FILL
     }
+    private val clipPath = android.graphics.Path()
+    private val boundsRect = android.graphics.RectF()
+    private val cornerRadii = FloatArray(8)
     private val srcRect = android.graphics.Rect()
     private val dstRectF = android.graphics.RectF()
     private val guideRectF = android.graphics.RectF()
@@ -3162,6 +3172,10 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
     private var cachedGradC2: Int = 0
     private var cachedGradAngle: Int = -1
     private var cachedGradShader: android.graphics.LinearGradient? = null
+    private var cachedScrimKey: Long = -1L
+    private var cachedScrimShader: android.graphics.LinearGradient? = null
+    private var cachedFadeKey: Long = -1L
+    private var cachedFadeShader: android.graphics.LinearGradient? = null
     private var tickerRunning: Boolean = false
     private val secondTicker = object : Runnable {
         override fun run() {
@@ -3197,7 +3211,11 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
         bannerCfg = hb
         darkShade = isDarkShade
         val nextKey = if (hb.source == "image") {
-            hb.localFilePath.ifBlank { hb.imageDataUrl.take(48) }
+            when {
+                hb.localFilePath.isNotBlank() -> "file:${hb.localFilePath}"
+                hb.imageDataUrl.isNotBlank() -> "data:${hb.imageDataUrl.length}:${hb.imageDataUrl.hashCode()}"
+                else -> null
+            }
         } else {
             null
         }
@@ -3205,10 +3223,11 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
             cachedBmp = null
             cachedImgKey = nextKey
             val gen = ++decodeGen
-            if (hb.source == "image" && hb.localFilePath.isNotBlank()) {
+            if (hb.source == "image" && (hb.localFilePath.isNotBlank() || hb.imageDataUrl.isNotBlank())) {
                 val path = hb.localFilePath
+                val dataUrl = hb.imageDataUrl
                 previewBitmapExecutor.execute {
-                    val bmp = decodePreviewBitmap(path)
+                    val bmp = decodePreviewBitmap(path, dataUrl)
                     post {
                         if (decodeGen == gen && cachedImgKey == nextKey && isAttachedToWindow) {
                             cachedBmp = bmp
@@ -3222,27 +3241,53 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun decodePreviewBitmap(path: String): Bitmap? {
-        return try {
-            val builtInAsset = BuiltInQsHeaderBanners.resolveSafeAssetPath(path)
-            if (builtInAsset != null) {
-                return BuiltInQsHeaderBanners.decodeSampledAsset(context, builtInAsset, 1080, 480)
+    private fun decodePreviewBitmap(path: String, dataUrl: String): Bitmap? {
+        if (path.isNotBlank()) {
+            try {
+                val builtInAsset = BuiltInQsHeaderBanners.resolveSafeAssetPath(path)
+                if (builtInAsset != null) {
+                    BuiltInQsHeaderBanners.decodeSampledAsset(context, builtInAsset, 1080, 480)?.let { return it }
+                } else {
+                    val baseDir = context.filesDir.canonicalFile
+                    val f = File(path).canonicalFile
+                    if (f.path.startsWith(baseDir.path + File.separator) &&
+                        f.name.startsWith("qs_header_banner_") &&
+                        f.exists() && f.isFile
+                    ) {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(f.absolutePath, bounds)
+                        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                            var sample = 1
+                            while ((bounds.outWidth / sample) > 1080 || (bounds.outHeight / sample) > 480) {
+                                sample *= 2
+                            }
+                            BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                                ?.let { return it }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
             }
-            val baseDir = context.filesDir.canonicalFile
-            val f = File(path).canonicalFile
-            if (!f.path.startsWith(baseDir.path + File.separator)) return null
-            if (!f.name.startsWith("qs_header_banner_") || !f.exists() || !f.isFile) return null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(f.absolutePath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            var sample = 1
-            while ((bounds.outWidth / sample) > 1080 || (bounds.outHeight / sample) > 480) {
-                sample *= 2
-            }
-            BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
-        } catch (_: Throwable) {
-            null
         }
+        if (dataUrl.isNotBlank() && dataUrl.length <= 4_000_000) {
+            return try {
+                val commaIdx = dataUrl.indexOf(',')
+                val payload = if (commaIdx >= 0) dataUrl.substring(commaIdx + 1) else dataUrl
+                val bytes = android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+                if (bytes.size > 3_000_000) return null
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+                var sample = 1
+                while ((bounds.outWidth / sample) > 1080 || (bounds.outHeight / sample) > 480) {
+                    sample *= 2
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        return null
     }
 
     override fun onDetachedFromWindow() {
@@ -3262,11 +3307,45 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
         val density = resources.displayMetrics.density
         val hb = bannerCfg
 
+        val marginPx = (hb.horizontalMarginDp.coerceIn(0, 24) * density).coerceAtMost(w * 0.25f)
+        val topOffsetPx = (hb.offsetYDp.coerceIn(0, 40) * density).coerceAtMost(h * 0.45f)
+        val bw = (w - marginPx * 2f).coerceAtLeast(1f)
+        val bh = (h - topOffsetPx).coerceAtLeast(1f)
+
+        val r = (hb.cornerRadiusDp.coerceIn(0, 36) * density).coerceAtMost(minOf(bw / 2f, bh))
+        val topR = if (hb.horizontalMarginDp > 0 && hb.offsetYDp > 0) r else 0f
+        boundsRect.set(0f, 0f, bw, bh)
+        cornerRadii[0] = topR
+        cornerRadii[1] = topR
+        cornerRadii[2] = topR
+        cornerRadii[3] = topR
+        cornerRadii[4] = r
+        cornerRadii[5] = r
+        cornerRadii[6] = r
+        cornerRadii[7] = r
+        clipPath.reset()
+        clipPath.addRoundRect(boundsRect, cornerRadii, android.graphics.Path.Direction.CW)
+
+        val fadePct = hb.bottomFadePercent.coerceIn(0, 80)
+        val bannerAlphaByte = ((hb.opacity.coerceIn(20, 100) / 100f) * 255f).toInt().coerceIn(0, 255)
+        val needsLayer = bannerAlphaByte < 255 || fadePct > 0
+
+        val outerSave = canvas.save()
+        canvas.translate(marginPx, topOffsetPx)
+        val layerSave = if (needsLayer) {
+            canvas.saveLayerAlpha(0f, 0f, bw, bh, bannerAlphaByte)
+        } else {
+            -1
+        }
+
+        val clipSave = canvas.save()
+        canvas.clipPath(clipPath)
+
         when (hb.source) {
             "image" -> {
                 val bmp = cachedBmp
                 if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
-                    val viewRatio = w / h
+                    val viewRatio = bw / bh
                     val bmpRatio = bmp.width.toFloat() / bmp.height.toFloat()
                     if (bmpRatio > viewRatio) {
                         val cropW = (bmp.height * viewRatio).toInt().coerceIn(1, bmp.width)
@@ -3282,67 +3361,113 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
                         }
                         srcRect.set(0, top, bmp.width, top + cropH)
                     }
-                    dstRectF.set(0f, 0f, w, h)
+                    dstRectF.set(0f, 0f, bw, bh)
                     canvas.drawBitmap(bmp, srcRect, dstRectF, bitmapPaint)
                 } else {
-                    if (cachedFallbackShader == null || cachedFallbackW != w || cachedFallbackH != h) {
+                    if (cachedFallbackShader == null || cachedFallbackW != bw || cachedFallbackH != bh) {
                         cachedFallbackShader = android.graphics.LinearGradient(
-                            0f, 0f, w, h,
+                            0f, 0f, bw, bh,
                             0xFF0A0D14.toInt(), 0xFF151C2C.toInt(),
                             android.graphics.Shader.TileMode.CLAMP
                         )
-                        cachedFallbackW = w
-                        cachedFallbackH = h
+                        cachedFallbackW = bw
+                        cachedFallbackH = bh
                     }
                     fillPaint.shader = cachedFallbackShader
-                    canvas.drawRect(0f, 0f, w, h, fillPaint)
+                    canvas.drawRect(0f, 0f, bw, bh, fillPaint)
                     fillPaint.shader = null
                 }
             }
             "solid" -> {
                 fillPaint.shader = null
                 fillPaint.color = try { AndroidColor.parseColor(hb.solidColor) } catch (_: Throwable) { AndroidColor.BLACK }
-                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                canvas.drawRect(0f, 0f, bw, bh, fillPaint)
             }
             "material_you" -> {
                 fillPaint.shader = null
                 val resId = if (darkShade) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_100
                 fillPaint.color = try { context.getColor(resId) } catch (_: Throwable) { if (darkShade) 0xFF12141A.toInt() else 0xFFE8ECF2.toInt() }
-                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                canvas.drawRect(0f, 0f, bw, bh, fillPaint)
             }
             else -> {
                 val c1 = try { AndroidColor.parseColor(hb.gradientStartColor) } catch (_: Throwable) { 0xFF0F172A.toInt() }
                 val c2 = try { AndroidColor.parseColor(hb.gradientEndColor) } catch (_: Throwable) { 0xFF1D4ED8.toInt() }
                 val angle = hb.gradientAngle.coerceIn(0, 360)
-                if (cachedGradShader == null || cachedGradW != w || cachedGradH != h ||
+                if (cachedGradShader == null || cachedGradW != bw || cachedGradH != bh ||
                     cachedGradC1 != c1 || cachedGradC2 != c2 || cachedGradAngle != angle
                 ) {
                     val rad = (angle - 90.0) * kotlin.math.PI / 180.0
                     val dx = kotlin.math.cos(rad).toFloat()
                     val dy = kotlin.math.sin(rad).toFloat()
-                    val halfSpan = (kotlin.math.abs(w * dx) + kotlin.math.abs(h * dy)) / 2f
+                    val halfSpan = (kotlin.math.abs(bw * dx) + kotlin.math.abs(bh * dy)) / 2f
                     cachedGradShader = android.graphics.LinearGradient(
-                        w / 2f - dx * halfSpan, h / 2f - dy * halfSpan,
-                        w / 2f + dx * halfSpan, h / 2f + dy * halfSpan,
+                        bw / 2f - dx * halfSpan, bh / 2f - dy * halfSpan,
+                        bw / 2f + dx * halfSpan, bh / 2f + dy * halfSpan,
                         c1, c2, android.graphics.Shader.TileMode.CLAMP
                     )
-                    cachedGradW = w
-                    cachedGradH = h
+                    cachedGradW = bw
+                    cachedGradH = bh
                     cachedGradC1 = c1
                     cachedGradC2 = c2
                     cachedGradAngle = angle
                 }
                 fillPaint.shader = cachedGradShader
-                canvas.drawRect(0f, 0f, w, h, fillPaint)
+                canvas.drawRect(0f, 0f, bw, bh, fillPaint)
                 fillPaint.shader = null
             }
+        }
+
+        val scrimPct = hb.darkScrimOpacity.coerceIn(0, 70)
+        if (scrimPct > 0) {
+            val scrimAlpha = ((scrimPct / 100f) * 255f).toInt().coerceIn(0, 255)
+            val midAlpha = (scrimAlpha * 0.42f).toInt().coerceIn(0, 255)
+            val scrimH = minOf(bh, 56f * density)
+            val sk = (scrimH.toBits().toLong() shl 16) xor scrimAlpha.toLong()
+            if (cachedScrimShader == null || cachedScrimKey != sk) {
+                cachedScrimKey = sk
+                cachedScrimShader = android.graphics.LinearGradient(
+                    0f, 0f, 0f, scrimH,
+                    intArrayOf(
+                        AndroidColor.argb(scrimAlpha, 0, 0, 0),
+                        AndroidColor.argb(midAlpha, 0, 0, 0),
+                        AndroidColor.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.55f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP
+                )
+            }
+            scrimPaint.shader = cachedScrimShader
+            canvas.drawRect(0f, 0f, bw, scrimH, scrimPaint)
+            scrimPaint.shader = null
+        }
+
+        canvas.restoreToCount(clipSave)
+
+        if (layerSave >= 0) {
+            if (fadePct > 0) {
+                val fadeStartY = (bh * (1f - fadePct / 100f)).coerceIn(0f, bh)
+                val fk = (fadeStartY.toBits().toLong() shl 32) xor bh.toBits().toLong()
+                if (cachedFadeShader == null || cachedFadeKey != fk) {
+                    cachedFadeKey = fk
+                    cachedFadeShader = android.graphics.LinearGradient(
+                        0f, fadeStartY, 0f, bh,
+                        AndroidColor.BLACK,
+                        AndroidColor.TRANSPARENT,
+                        android.graphics.Shader.TileMode.CLAMP
+                    )
+                }
+                fadePaint.shader = cachedFadeShader
+                canvas.drawRect(0f, 0f, bw, bh, fadePaint)
+                fadePaint.shader = null
+            }
+            canvas.restoreToCount(layerSave)
         }
 
         if (hb.preserveActionButtons) {
             val pillW = 72f * density
             val pillH = 22f * density
-            val pillRight = w - 12f * density
-            val pillTop = (h - pillH - 12f * density).coerceAtLeast(8f * density)
+            val pillRight = bw - 12f * density
+            val pillTop = (bh - pillH - 12f * density).coerceAtLeast(8f * density)
             guidePaint.color = if (darkShade) AndroidColor.argb(42, 255, 255, 255) else AndroidColor.argb(32, 0, 0, 0)
             guideRectF.set(pillRight - pillW, pillTop, pillRight, pillTop + pillH)
             canvas.drawRoundRect(guideRectF, pillH / 2f, pillH / 2f, guidePaint)
@@ -3356,12 +3481,13 @@ private class QsHeaderBannerClockPreviewView(context: Context) : View(context) {
 
         clockRenderer.draw(
             canvas = canvas,
-            bannerWidthPx = w,
-            bannerHeightPx = h,
+            bannerWidthPx = bw,
+            bannerHeightPx = bh,
             density = density,
             hc = hb.headerClock,
             isDarkShade = darkShade
         )
+        canvas.restoreToCount(outerSave)
     }
 }
 
@@ -4971,7 +5097,9 @@ private fun CustomizerTab(
                             updateFont(
                                 fontCfg.copy(
                                     enabled = true,
-                                    fontFamily = familyId
+                                    fontFamily = familyId,
+                                    customFontPath = "",
+                                    customFontName = ""
                                 )
                             )
                         },
@@ -5172,13 +5300,19 @@ private fun CustomizerTab(
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        importedFonts = StatusBarFontManager.deleteImportedFont(fontCtx, entry)
-                                        val cleaned = StatusBarFontManager.clearDanglingFontReferences(config, entry.filePath)
-                                        if (cleaned != config) {
-                                            onUpdateConfig(cleaned)
+                                        fontScope.launch {
+                                            val remaining = withContext(Dispatchers.IO) {
+                                                StatusBarFontManager.deleteImportedFont(fontCtx, entry)
+                                            }
+                                            importedFonts = remaining
+                                            val latest = latestCfgForFont
+                                            val cleaned = StatusBarFontManager.clearDanglingFontReferences(latest, entry.filePath)
+                                            if (cleaned != latest) {
+                                                onUpdateConfig(cleaned)
+                                            }
+                                            fontNotice = "Removed \"${entry.displayName}\""
+                                            fontNoticeIsError = false
                                         }
-                                        fontNotice = "Removed \"${entry.displayName}\""
-                                        fontNoticeIsError = false
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(10.dp)
@@ -5227,7 +5361,7 @@ private fun CustomizerTab(
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text("Apply Custom Font to Live Pill", fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         Text(
-                            "Style timer, call & media live pill labels with your active status bar font",
+                            "Styles StatusCraft's left-side Live Notification Pill labels (Dynamic Island cards keep their own typography)",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -7894,7 +8028,7 @@ private fun CustomizerTab(
                         enabled = true,
                         color = "#000000",
                         opacity = 92,
-                        heightDp = 34,
+                        heightDp = if (config.dualStatusBar.enabled) 0 else 34,
                         offsetYDp = 4,
                         bottomCornerRadiusDp = 18,
                         horizontalMarginDp = 8,
@@ -8050,6 +8184,13 @@ private fun CustomizerTab(
                         onUpdateConfig(config.copy(statusBarBackdrop = bd.copy(heightDp = nextH)))
                     }
                 )
+                if (config.dualStatusBar.enabled && bd.heightDp in 20..40) {
+                    Text(
+                        "Dual Status Bar is active — use Auto or 44dp+ height so both icon rows fit cleanly inside the backdrop.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 LabeledSlider(
                     label = "Opacity",
@@ -15008,6 +15149,11 @@ private fun ShizukuControlTab(
                 Text("Reset Defaults", fontSize = 12.sp)
             }
         }
+        Text(
+            "Show Stock Icons unhides Samsung's icons while keeping the overlay running · Stop & Restore turns off the overlay and restores all stock icons.",
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -15813,7 +15959,7 @@ private fun ShizukuControlTab(
                 )
             )
         }
-        val previewHeightDp = hb.heightDp.coerceIn(88, 172)
+        val previewHeightDp = (hb.heightDp + hb.offsetYDp.coerceIn(0, 40)).coerceIn(56, 200)
         val previewDark = when (qs.backdropTheme) {
             "light" -> false
             else -> true
@@ -16308,7 +16454,7 @@ private fun ShizukuControlTab(
                     val cutoutSummary = buildString {
                         append(if (hb.preserveActionButtons) "Buttons On" else "Buttons Off")
                         if (!qs.pixelCompat) {
-                            if (hb.maskStockClockDate && (hc.enabled || !hb.preserveLeftClockDate)) {
+                            if (hb.maskStockClockDate && (hc.enabled || !hb.preserveActionButtons || !hb.preserveLeftClockDate)) {
                                 val styleName = when (hb.stockClockMaskStyle) {
                                     "banner_match" -> "Banner Match"
                                     "frosted_pill" -> "Frosted Glass"
@@ -16320,7 +16466,7 @@ private fun ShizukuControlTab(
                                 append(" · Date Cover Off")
                             }
                         }
-                        if (hb.preserveLeftClockDate && !hc.enabled) {
+                        if (hb.preserveActionButtons && hb.preserveLeftClockDate && !hc.enabled) {
                             append(" · Left Date Cutout")
                         }
                     }
@@ -16918,6 +17064,7 @@ private fun ShizukuControlTab(
                         .fillMaxWidth()
                         .height(previewHeightDp.dp),
                     shape = RoundedCornerShape(20.dp),
+                    color = if (previewDark) Color(0xFF141820) else Color(0xFFE2E8F0),
                     border = BorderStroke(
                         1.dp,
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
@@ -17367,6 +17514,13 @@ private fun ShizukuControlTab(
                                     Text("Snap to DPI", fontSize = 11.sp)
                                 }
                             }
+                            if (!qsBannerNotice.isNullOrBlank()) {
+                                Text(
+                                    qsBannerNotice ?: "",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
 
                             Text(
                                 "Tip: Tap Detect Buttons (5s), then pull down the full Quick Panel before the countdown ends to lock onto your exact Edit / Power / Settings icons via Shizuku.",
@@ -17575,8 +17729,10 @@ private fun ShizukuControlTab(
                                     }
                                 )
                             }
-                            if (!qs.pixelCompat) {
-                                val stockMaskEligible = hb.headerClock.enabled || !hb.preserveLeftClockDate
+                        }
+                        if (!qs.pixelCompat) {
+                            HorizontalDivider(Modifier.padding(vertical = 2.dp))
+                                val stockMaskEligible = hb.headerClock.enabled || !hb.preserveActionButtons || !hb.preserveLeftClockDate
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -17774,7 +17930,6 @@ private fun ShizukuControlTab(
                                     )
                                 }
                             }
-                        }
                     }
                 }
                 ResetDefaultsButton(
@@ -17824,6 +17979,7 @@ private fun ShizukuControlTab(
                         .fillMaxWidth()
                         .height(previewHeightDp.dp),
                     shape = RoundedCornerShape(20.dp),
+                    color = if (previewDark) Color(0xFF141820) else Color(0xFFE2E8F0),
                     border = BorderStroke(
                         1.dp,
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
@@ -17842,6 +17998,7 @@ private fun ShizukuControlTab(
                 subtitle = "Gradient stops, solid colors, date tint & readability halo"
             ) {
                 val isTwoToneLayout = hc.layoutStyle != "stacked" && hc.layoutStyle != "dot_seconds"
+                val usesSecondaryDividerAccent = hc.layoutStyle == "split_divider"
                 Text("Clock Color Mode", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 OneUiSegmentedRow(
                     options = listOf(
@@ -17872,12 +18029,12 @@ private fun ShizukuControlTab(
                         selectedHex = hc.colorEnd,
                         onSelect = { hex -> updateClock(hc.copy(colorEnd = hex)) }
                     )
-                    if (hc.showDate) {
+                    if (hc.showDate && (!isTwoToneLayout || usesSecondaryDividerAccent)) {
                         OneUiSettingDivider()
                         OneUiToggleRow(
-                            title = if (isTwoToneLayout) "Match Accent on Divider / Date" else "Match Gradient on Date",
-                            subtitle = if (isTwoToneLayout) {
-                                "Use the accent color for secondary accents and divider bar"
+                            title = if (usesSecondaryDividerAccent) "Match Accent on Divider Bar" else "Match Gradient on Date",
+                            subtitle = if (usesSecondaryDividerAccent) {
+                                "Use the accent color for the vertical divider bar"
                             } else {
                                 "Apply the same left-to-right gradient to the date line"
                             },
@@ -17886,7 +18043,7 @@ private fun ShizukuControlTab(
                         )
                         if (!hc.dateUseGradient) {
                             Text(
-                                if (isTwoToneLayout) "Secondary Accent / Divider Color" else "Date Text Color",
+                                if (usesSecondaryDividerAccent) "Divider Bar Color" else "Date Text Color",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
                             )
@@ -17902,9 +18059,13 @@ private fun ShizukuControlTab(
                         selectedHex = hc.colorEnd,
                         onSelect = { hex -> updateClock(hc.copy(colorEnd = hex)) }
                     )
-                    if (hc.showDate) {
+                    if (isTwoToneLayout || hc.showDate) {
                         Text(
-                            if (isTwoToneLayout) "Accent & Date Color" else "Date Text Color",
+                            when {
+                                isTwoToneLayout && hc.showDate -> "Accent & Divider Color"
+                                isTwoToneLayout -> "Accent Highlight Color"
+                                else -> "Date Text Color"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -17919,6 +18080,15 @@ private fun ShizukuControlTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (!isTwoToneLayout && hc.showDate) {
+                        OneUiSettingDivider()
+                        OneUiToggleRow(
+                            title = "Match Gradient on Date",
+                            subtitle = "Apply Material You gradient to the date line instead of solid accent tint",
+                            checked = hc.dateUseGradient,
+                            onCheckedChange = { updateClock(hc.copy(dateUseGradient = it)) }
+                        )
+                    }
                 }
 
                 OneUiSettingDivider()
@@ -20699,10 +20869,11 @@ private fun PerAppExclusionPickerSection(
             val pm = ctx.packageManager
             val byPkg = LinkedHashMap<String, InstalledAppEntry>()
 
-            // 1. All launchable apps (includes user apps, Camera, Gallery, Games, YouTube, etc.)
+            // 1. All launchable apps + active home launcher(s) (includes user apps, Camera, Gallery, Games, YouTube, etc.)
             try {
                 val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                val resolved = pm.queryIntentActivities(launcherIntent, 0)
+                val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                val resolved = pm.queryIntentActivities(launcherIntent, 0) + pm.queryIntentActivities(homeIntent, 0)
                 for (ri in resolved) {
                     val ai = ri.activityInfo?.applicationInfo ?: continue
                     val pkg = ai.packageName ?: continue

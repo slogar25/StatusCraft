@@ -428,7 +428,7 @@ object StatusBarFontManager {
             StatusBarFontSlot.LIVE_PILL, StatusBarFontSlot.GENERAL -> ""
         }
         if (overrideSpec.isNotBlank()) return overrideSpec != "system"
-        return f.fontFamily != "system" || f.customFontPath.isNotBlank()
+        return if (f.fontFamily == "custom_file") f.customFontPath.isNotBlank() else f.fontFamily != "system"
     }
 
     fun resolveTypeface(
@@ -436,7 +436,7 @@ object StatusBarFontManager {
         slot: StatusBarFontSlot,
         fontWeight: Int
     ): Typeface {
-        val clampedWeight = fontWeight.coerceIn(300, 800)
+        val clampedWeight = fontWeight.coerceIn(300, 900)
         val f = config.statusBarFont
         if (!f.enabled) {
             return resolveBuiltin("system", clampedWeight)

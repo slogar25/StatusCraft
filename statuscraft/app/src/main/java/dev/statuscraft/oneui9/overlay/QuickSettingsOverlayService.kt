@@ -1234,23 +1234,64 @@ class QuickSettingsOverlayService : AccessibilityService() {
             resources.displayMetrics.widthPixels
         }
         val marginPx = if (hasBackdrop) dp(bd.horizontalMarginDp.coerceIn(0, 24)) else 0
-        val targetW = if (marginPx <= 0) {
-            WindowManager.LayoutParams.MATCH_PARENT
-        } else {
-            (displayW - marginPx * 2).coerceAtLeast(dp(120))
-        }
         val autoH = maxOf(
             resolveStatusBarHeightPx(),
             resolveOverlayHeightPx(effSnap.config) +
                 dp(maxOf(effSnap.config.overlayOffsetY, effSnap.config.clockOverlayOffsetY).coerceAtLeast(0))
         )
-        val targetH = if (hasBackdrop && bd.heightDp in 20..72) dp(bd.heightDp) else autoH
-        val targetX = marginPx
-        val targetY = if (hasBackdrop) dp(bd.offsetYDp.coerceIn(-12, 24)) else 0
+        val bdHeightPx = if (hasBackdrop && bd.heightDp in 20..72) dp(bd.heightDp) else autoH
+        val bdOffsetYPx = if (hasBackdrop) dp(bd.offsetYDp.coerceIn(-12, 24)) else 0
+
+        val targetX: Int
+        val targetW: Int
+        val targetY: Int
+        val targetH: Int
+        val bdLeftInView: Float
+        val bdTopInView: Float
+        val bdWidthInView: Float
+        val bdHeightInView: Float
+        val topBarTopInView: Float
+        val topBarHeightInView: Float
+
+        if (hasTopBar) {
+            targetX = 0
+            targetW = WindowManager.LayoutParams.MATCH_PARENT
+            targetY = if (hasBackdrop) minOf(0, bdOffsetYPx) else 0
+            topBarTopInView = (-targetY).toFloat()
+            topBarHeightInView = autoH.toFloat()
+            bdLeftInView = marginPx.toFloat()
+            bdTopInView = (bdOffsetYPx - targetY).toFloat()
+            bdWidthInView = if (marginPx > 0) (displayW - marginPx * 2).coerceAtLeast(dp(120)).toFloat() else 0f
+            bdHeightInView = bdHeightPx.toFloat()
+            targetH = maxOf((-targetY) + autoH, if (hasBackdrop) (bdOffsetYPx - targetY) + bdHeightPx else 0).coerceAtLeast(autoH)
+        } else {
+            targetX = marginPx
+            targetW = if (marginPx <= 0) {
+                WindowManager.LayoutParams.MATCH_PARENT
+            } else {
+                (displayW - marginPx * 2).coerceAtLeast(dp(120))
+            }
+            targetY = bdOffsetYPx
+            targetH = bdHeightPx
+            bdLeftInView = 0f
+            bdTopInView = 0f
+            bdWidthInView = 0f
+            bdHeightInView = 0f
+            topBarTopInView = 0f
+            topBarHeightInView = 0f
+        }
 
         val current = lockBackdropView
         if (current == null) {
-            val view = LockScreenBackdropView(this).apply { alpha = targetAlpha }
+            val view = LockScreenBackdropView(this).apply {
+                alpha = targetAlpha
+                backdropLeftPx = bdLeftInView
+                backdropTopPx = bdTopInView
+                backdropWidthPx = bdWidthInView
+                backdropHeightPx = bdHeightInView
+                topBarTopPx = topBarTopInView
+                topBarHeightPx = topBarHeightInView
+            }
             val lp = WindowManager.LayoutParams(
                 targetW,
                 targetH,
@@ -1278,6 +1319,12 @@ class QuickSettingsOverlayService : AccessibilityService() {
             }
         } else {
             current.alpha = targetAlpha
+            current.backdropLeftPx = bdLeftInView
+            current.backdropTopPx = bdTopInView
+            current.backdropWidthPx = bdWidthInView
+            current.backdropHeightPx = bdHeightInView
+            current.topBarTopPx = topBarTopInView
+            current.topBarHeightPx = topBarHeightInView
             val lp = lockBackdropParams ?: return
             if (lp.width != targetW || lp.height != targetH || lp.x != targetX || lp.y != targetY) {
                 lp.width = targetW
@@ -6191,6 +6238,12 @@ class QuickSettingsOverlayService : AccessibilityService() {
     }
 
     private inner class LockScreenBackdropView(context: Context) : View(context) {
+        var backdropLeftPx: Float = 0f
+        var backdropTopPx: Float = 0f
+        var backdropWidthPx: Float = 0f
+        var backdropHeightPx: Float = 0f
+        var topBarTopPx: Float = 0f
+        var topBarHeightPx: Float = 0f
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val clipPath = Path()
@@ -6220,7 +6273,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 val barAlpha = ((bd.opacity.coerceIn(0, 100) / 100f) * 255f).toInt().coerceIn(0, 255)
                 fillPaint.color = Color.argb(barAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
 
-                val r = dp(bd.bottomCornerRadiusDp.coerceIn(0, 28)).toFloat().coerceAtMost(minOf(w / 2f, h))
+                val bdL = if (backdropWidthPx > 0f) backdropLeftPx else 0f
+                val bdT = if (backdropHeightPx > 0f) backdropTopPx else 0f
+                val bdR = if (backdropWidthPx > 0f) (bdL + backdropWidthPx).coerceAtMost(w) else w
+                val bdB = if (backdropHeightPx > 0f) (bdT + backdropHeightPx).coerceAtMost(h) else h
+                val bdW = (bdR - bdL).coerceAtLeast(0f)
+                val bdH = (bdB - bdT).coerceAtLeast(0f)
+
+                val r = dp(bd.bottomCornerRadiusDp.coerceIn(0, 28)).toFloat().coerceAtMost(minOf(bdW / 2f, bdH))
                 val topR = if (bd.horizontalMarginDp > 0 && bd.offsetYDp > 0) r else 0f
                 cornerRadii[0] = topR
                 cornerRadii[1] = topR
@@ -6230,7 +6290,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 cornerRadii[5] = r
                 cornerRadii[6] = r
                 cornerRadii[7] = r
-                boundsRect.set(0f, 0f, w, h)
+                boundsRect.set(bdL, bdT, bdR, bdB)
                 clipPath.reset()
                 clipPath.addRoundRect(
                     boundsRect,
@@ -6251,10 +6311,10 @@ class QuickSettingsOverlayService : AccessibilityService() {
                         Color.argb(borderAlpha, 15, 23, 42)
                     }
                     if (r <= 1f) {
-                        canvas.drawLine(0f, h - strokePx / 2f, w, h - strokePx / 2f, borderPaint)
+                        canvas.drawLine(bdL, bdB - strokePx / 2f, bdR, bdB - strokePx / 2f, borderPaint)
                     } else {
                         val inset = strokePx / 2f
-                        boundsRect.set(inset, inset, w - inset, h - inset)
+                        boundsRect.set(bdL + inset, bdT + inset, bdR - inset, bdB - inset)
                         clipPath.reset()
                         clipPath.addRoundRect(
                             boundsRect,
@@ -6267,15 +6327,21 @@ class QuickSettingsOverlayService : AccessibilityService() {
             }
 
             if (hasTopBar) {
+                val hideCharge = isLocked && snap.config.shouldHideChargingOnLockScreen()
+                val effSim = resolveEffectiveSim(snap)
+                val tbH = if (topBarHeightPx > 0f) topBarHeightPx else h
+                canvas.save()
+                if (topBarTopPx != 0f) canvas.translate(0f, topBarTopPx)
                 StatusBarRenderer.drawTopBatteryBar(
                     canvas = canvas,
                     width = w,
-                    height = h,
+                    height = tbH,
                     density = resources.displayMetrics.density,
                     config = activeCfg,
-                    sim = snap.sim,
-                    chargePhase = OverlayRenderBus.chargePhase
+                    sim = effSim,
+                    chargePhase = if (hideCharge) 0f else OverlayRenderBus.chargePhase
                 )
+                canvas.restore()
             }
         }
     }
@@ -6697,7 +6763,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
             val applyActionCutout = hb.preserveActionButtons && !(qs.pixelCompat && hb.autoAlignCutout)
             val applyStockClockMask = hb.maskStockClockDate &&
                 !qs.pixelCompat &&
-                (hb.headerClock.enabled || !hb.preserveLeftClockDate)
+                (hb.headerClock.enabled || !applyActionCutout || !hb.preserveLeftClockDate)
 
             val r = dp(hb.cornerRadiusDp.coerceIn(0, 36)).toFloat().coerceAtMost(minOf(w / 2f, h))
             val topR = if (hb.horizontalMarginDp > 0 && hb.offsetYDp > 0) r else 0f

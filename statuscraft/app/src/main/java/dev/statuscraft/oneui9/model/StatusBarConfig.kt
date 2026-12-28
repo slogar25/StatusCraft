@@ -2824,7 +2824,7 @@ object ConfigStore {
                 nfc = blObj?.optBoolean("nfc", false) ?: false,
                 vpn = blObj?.optBoolean("vpn", false) ?: false
             ),
-            overlayOffsetX = o.optInt("overlayOffsetX", 14),
+            overlayOffsetX = o.optInt("overlayOffsetX", 14).coerceIn(0, 180),
             overlayOffsetY = o.optInt("overlayOffsetY", 0).coerceIn(-20, 20),
             clockOverlayOffsetY = run {
                 if (o.has("clockOverlayOffsetY")) {
