@@ -12,10 +12,22 @@ import dev.statuscraft.oneui9.model.ConfigStore
 class InternalAutomationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         if (context == null || intent == null) return
-        if (intent.action != StatusCraftAutomationContract.ACTION_RUN_TASKER_TASK) return
-        if (!ConfigStore.isAutomationEnabled(context)) return
-        val task = intent.getStringExtra(StatusCraftAutomationContract.EXTRA_TASK_NAME).orEmpty()
-        val slot = intent.getStringExtra(StatusCraftAutomationContract.EXTRA_SLOT) ?: "live_pill"
-        TaskerDispatcher.runTask(context, task, slot)
+        when (intent.action) {
+            StatusCraftAutomationContract.ACTION_RUN_TASKER_TASK -> {
+                if (!ConfigStore.isAutomationEnabled(context)) return
+                val task = intent.getStringExtra(StatusCraftAutomationContract.EXTRA_TASK_NAME).orEmpty()
+                val slot = intent.getStringExtra(StatusCraftAutomationContract.EXTRA_SLOT) ?: "live_pill"
+                TaskerDispatcher.runTask(context, task, slot)
+            }
+            StatusCraftAutomationContract.ACTION_DISMISS_LIVE_PILL -> {
+                val id = intent.getStringExtra(StatusCraftAutomationContract.EXTRA_ID)
+                StatusCraftAutomationEngine.execute(
+                    context = context,
+                    command = AutomationCommand.DismissLivePill(id = id),
+                    source = "pill_dismiss",
+                    bypassMasterToggle = true
+                )
+            }
+        }
     }
 }

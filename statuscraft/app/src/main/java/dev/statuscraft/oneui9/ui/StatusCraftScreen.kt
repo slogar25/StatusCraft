@@ -15392,6 +15392,8 @@ private fun ShizukuControlTab(
         QuickTapActionsSettingsSection(
             quickTap = config.quickTapActions,
             qsAccessibilityActive = qsAccessibilityActive,
+            overlayRunning = overlayRunning,
+            onToggleOverlay = onToggleOverlay,
             onOpenAccessibilitySettings = onOpenAccessibilitySettings,
             onUpdateQuickTap = { nextQt ->
                 onUpdateConfig(config.copy(quickTapActions = nextQt))
@@ -15401,6 +15403,7 @@ private fun ShizukuControlTab(
 
     if (page == OneUiSettingsPage.AUTOMATION) {
         AutomationSettingsSection(
+            config = config,
             userPresets = userPresets,
             overlayRunning = overlayRunning,
             onConfigChangedExternally = { reloaded ->
@@ -21725,6 +21728,8 @@ private enum class QuickTapSlot(
 private fun QuickTapActionsSettingsSection(
     quickTap: QuickTapActionsConfig,
     qsAccessibilityActive: Boolean,
+    overlayRunning: Boolean = true,
+    onToggleOverlay: () -> Unit = {},
     onOpenAccessibilitySettings: () -> Unit,
     onUpdateQuickTap: (QuickTapActionsConfig) -> Unit
 ) {
@@ -21852,6 +21857,35 @@ private fun QuickTapActionsSettingsSection(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Open Accessibility Settings", fontSize = 12.sp)
+                    }
+                }
+            }
+        } else if (quickTap.enabled && !overlayRunning) {
+            Surface(
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.8f),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "StatusCraft Overlay Is Stopped",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    Text(
+                        "Start the StatusCraft overlay so Quick Tap gesture zones can activate across the top status bar.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                    Button(
+                        onClick = onToggleOverlay,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Start Overlay", fontSize = 12.sp)
                     }
                 }
             }
@@ -22265,12 +22299,13 @@ private fun QuickTapActionsSettingsSection(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    updateSlotAction(activeSlot, opt.id)
                                     editingSlot = null
                                     if (opt.id == "launch_app") {
                                         appPickerSlot = activeSlot
                                     } else if (opt.id == "run_tasker_task") {
                                         taskerPickerSlot = activeSlot
+                                    } else {
+                                        updateSlotAction(activeSlot, opt.id)
                                     }
                                 }
                         ) {
@@ -22314,7 +22349,7 @@ private fun QuickTapActionsSettingsSection(
     if (targetAppSlot != null) {
         QuickTapAppPickerDialog(
             title = "Choose App for ${targetAppSlot.title}",
-            selectedPackage = packageFor(targetAppSlot),
+            selectedPackage = if (actionFor(targetAppSlot) == "launch_app") packageFor(targetAppSlot) else "",
             onDismiss = { appPickerSlot = null },
             onSelectPackage = { pkg ->
                 updateSlotPackage(targetAppSlot, pkg)
@@ -22325,7 +22360,9 @@ private fun QuickTapActionsSettingsSection(
 
     val targetTaskSlot = taskerPickerSlot
     if (targetTaskSlot != null) {
-        var taskInput by remember(targetTaskSlot) { mutableStateOf(packageFor(targetTaskSlot)) }
+        var taskInput by remember(targetTaskSlot) {
+            mutableStateOf(if (actionFor(targetTaskSlot) == "run_tasker_task") packageFor(targetTaskSlot) else "")
+        }
         AlertDialog(
             onDismissRequest = { taskerPickerSlot = null },
             title = {
@@ -22377,10 +22414,13 @@ private fun QuickTapActionsSettingsSection(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    updateSlotTaskerTask(targetTaskSlot, taskInput)
-                    taskerPickerSlot = null
-                }) {
+                Button(
+                    enabled = taskInput.isNotBlank(),
+                    onClick = {
+                        updateSlotTaskerTask(targetTaskSlot, taskInput)
+                        taskerPickerSlot = null
+                    }
+                ) {
                     Text("Save")
                 }
             }
@@ -22391,11 +22431,13 @@ private fun QuickTapActionsSettingsSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AutomationSettingsSection(
+    config: StatusBarConfig,
     userPresets: List<UserSavedPreset>,
     overlayRunning: Boolean,
     onConfigChangedExternally: (StatusBarConfig) -> Unit
 ) {
     val ctx = LocalContext.current
+    val livePillDisplayReady = config.usesStatusCraftLivePill() || config.usesDynamicIslandLiveActivities()
     var automationEnabled by remember { mutableStateOf(ConfigStore.isAutomationEnabled(ctx)) }
     var automationToast by remember { mutableStateOf(ConfigStore.isAutomationToastEnabled(ctx)) }
     var keepCalibration by remember { mutableStateOf(ConfigStore.isAutomationKeepCalibration(ctx)) }
@@ -22452,7 +22494,7 @@ private fun AutomationSettingsSection(
             id = "routine",
             text = pillText.trim().ifBlank { "Routine Active" },
             subText = pillSubText.trim(),
-            colorHex = AutomationCommandParser.sanitizeHexColor(pillColor) ?: "#2563EB",
+            colorHex = AutomationCommandParser.sanitizeHexColorOrTaskerVar(pillColor) ?: "#2563EB",
             icon = pillIcon,
             durationSec = pillDuration.toIntOrNull()?.coerceIn(0, 86400) ?: 0,
             countdownSec = pillCountdown.toIntOrNull()?.coerceIn(0, 86400) ?: 0,
@@ -22464,7 +22506,7 @@ private fun AutomationSettingsSection(
         } else {
             AutomationCommand.SetModeBadge(
                 text = modeBadgeText.trim().ifBlank { "WORK" },
-                colorHex = AutomationCommandParser.sanitizeHexColor(modeBadgeColor).orEmpty(),
+                colorHex = AutomationCommandParser.sanitizeHexColorOrTaskerVar(modeBadgeColor).orEmpty(),
                 enabled = true
             )
         }
@@ -22546,6 +22588,13 @@ private fun AutomationSettingsSection(
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (!livePillDisplayReady) {
+                    Text(
+                        "Enable StatusCraft Live Pill or Full Dynamic Island so custom automation pills can display.",
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -22770,6 +22819,25 @@ private fun AutomationSettingsSection(
                 }
             }
             "banner" -> {
+                Text("Banner Category", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BuiltInQsHeaderBanners.categories.forEach { cat ->
+                        val isAll = cat.equals("All", ignoreCase = true)
+                        val selected = if (isAll) {
+                            bannerCategory.isBlank()
+                        } else {
+                            bannerCategory.equals(cat, ignoreCase = true)
+                        }
+                        FilterChip(
+                            selected = selected,
+                            onClick = { bannerCategory = if (isAll) "" else cat },
+                            label = { Text(cat, fontSize = 11.5.sp) }
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = bannerCategory,
                     onValueChange = { bannerCategory = it.take(40) },
@@ -22780,6 +22848,13 @@ private fun AutomationSettingsSection(
                 )
             }
             "pill_show" -> {
+                if (!livePillDisplayReady) {
+                    Text(
+                        "Enable StatusCraft Live Pill or Full Dynamic Island so custom automation pills can display.",
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
                 OutlinedTextField(
                     value = pillText,
                     onValueChange = { pillText = it.take(48) },

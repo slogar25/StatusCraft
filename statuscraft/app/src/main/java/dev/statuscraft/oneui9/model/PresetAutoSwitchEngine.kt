@@ -122,6 +122,7 @@ object PresetAutoSwitchEngine {
     }
 
     fun buildSwitchedConfig(
+        context: Context,
         ref: String,
         currentConfig: StatusBarConfig,
         userPresets: List<UserSavedPreset>,
@@ -137,7 +138,9 @@ object PresetAutoSwitchEngine {
             ref.startsWith("user:") -> {
                 val id = ref.removePrefix("user:")
                 val saved = userPresets.firstOrNull { it.id == id } ?: return null
-                val parsed = runCatching { ConfigStore.fromJson(saved.configJson) }.getOrNull() ?: return null
+                val parsed = runCatching {
+                    StatusBarFontManager.sanitizeConfigFonts(context, ConfigStore.fromJson(saved.configJson))
+                }.getOrNull() ?: return null
                 val merged = if (preserveCalibrationAndPersonal) {
                     preserveCalibrationAndPersonalSettings(
                         target = parsed,
@@ -152,7 +155,7 @@ object PresetAutoSwitchEngine {
         }
     }
 
-    private fun preserveCalibrationAndPersonalSettings(
+    fun preserveCalibrationAndPersonalSettings(
         target: StatusBarConfig,
         currentConfig: StatusBarConfig
     ): StatusBarConfig {
@@ -164,6 +167,8 @@ object PresetAutoSwitchEngine {
             overlayOffsetX = currentConfig.overlayOffsetX,
             overlayOffsetY = currentConfig.overlayOffsetY,
             clockOverlayOffsetY = currentConfig.clockOverlayOffsetY,
+            autoHideStockIcons = currentConfig.autoHideStockIcons,
+            blacklist = currentConfig.blacklist,
             dualStatusBar = target.dualStatusBar.copy(
                 clockOffsetX = currentConfig.dualStatusBar.clockOffsetX,
                 clockOffsetY = currentConfig.dualStatusBar.clockOffsetY,
@@ -181,6 +186,9 @@ object PresetAutoSwitchEngine {
                 offsetX = curQs.offsetX,
                 offsetY = curQs.offsetY,
                 pixelCompat = curQs.pixelCompat,
+                hideAllStockQsIcons = curQs.hideAllStockQsIcons,
+                hideStockBatteryPercent = curQs.hideStockBatteryPercent,
+                extraHiddenSlots = curQs.extraHiddenSlots,
                 headerBanner = impHb.copy(
                     autoAlignCutout = curHb.autoAlignCutout,
                     cutoutTopDp = curHb.cutoutTopDp,
@@ -242,6 +250,7 @@ object PresetAutoSwitchEngine {
             emptyList()
         }
         val built = buildSwitchedConfig(
+            context = context,
             ref = targetRef,
             currentConfig = currentConfig,
             userPresets = userPresets,

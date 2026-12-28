@@ -371,6 +371,107 @@ object StatusBarFontManager {
         )
     }
 
+    fun sanitizeConfigFonts(context: Context, config: StatusBarConfig): StatusBarConfig {
+        val f = config.statusBarFont
+        val nextGlobalFamily: String
+        val nextGlobalPath: String
+        val nextGlobalName: String
+        if (f.fontFamily == "custom_file") {
+            val safe = resolveSafeFontFile(context, f.customFontPath)
+            if (safe == null) {
+                nextGlobalFamily = "system"
+                nextGlobalPath = ""
+                nextGlobalName = ""
+            } else {
+                nextGlobalFamily = f.fontFamily
+                nextGlobalPath = safe.path
+                nextGlobalName = f.customFontName
+            }
+        } else if (f.customFontPath.isNotBlank() || f.customFontName.isNotBlank()) {
+            nextGlobalFamily = f.fontFamily
+            nextGlobalPath = ""
+            nextGlobalName = ""
+        } else {
+            nextGlobalFamily = f.fontFamily
+            nextGlobalPath = f.customFontPath
+            nextGlobalName = f.customFontName
+        }
+
+        val nextClock = sanitizeFontSpec(context, f.clockFontOverride)
+        val nextBattery = sanitizeFontSpec(context, f.batteryFontOverride)
+        val nextWeather = sanitizeFontSpec(context, f.weatherFontOverride)
+        val nextNetworkSpeed = sanitizeFontSpec(context, f.networkSpeedFontOverride)
+
+        val hc = config.quickSettings.headerBanner.headerClock
+        val nextHcPath: String
+        val nextHcName: String
+        if (hc.customFontPath.isNotBlank()) {
+            val safeHc = try {
+                val basePrefix = context.applicationContext.filesDir.canonicalFile.path + File.separator
+                val candidate = File(hc.customFontPath).canonicalFile
+                if (candidate.path.startsWith(basePrefix) &&
+                    candidate.name.startsWith("qs_header_clock_font_") &&
+                    candidate.isFile &&
+                    candidate.length() >= 12L
+                ) {
+                    candidate
+                } else {
+                    null
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            if (safeHc != null) {
+                nextHcPath = safeHc.path
+                nextHcName = hc.customFontName
+            } else {
+                nextHcPath = ""
+                nextHcName = ""
+            }
+        } else {
+            nextHcPath = hc.customFontPath
+            nextHcName = hc.customFontName
+        }
+
+        val fontChanged = nextGlobalFamily != f.fontFamily ||
+            nextGlobalPath != f.customFontPath ||
+            nextGlobalName != f.customFontName ||
+            nextClock != f.clockFontOverride ||
+            nextBattery != f.batteryFontOverride ||
+            nextWeather != f.weatherFontOverride ||
+            nextNetworkSpeed != f.networkSpeedFontOverride
+        val hcChanged = nextHcPath != hc.customFontPath || nextHcName != hc.customFontName
+        if (!fontChanged && !hcChanged) return config
+
+        return config.copy(
+            statusBarFont = if (fontChanged) {
+                f.copy(
+                    fontFamily = nextGlobalFamily,
+                    customFontPath = nextGlobalPath,
+                    customFontName = nextGlobalName,
+                    clockFontOverride = nextClock,
+                    batteryFontOverride = nextBattery,
+                    weatherFontOverride = nextWeather,
+                    networkSpeedFontOverride = nextNetworkSpeed
+                )
+            } else {
+                f
+            },
+            quickSettings = if (hcChanged) {
+                config.quickSettings.copy(
+                    headerBanner = config.quickSettings.headerBanner.copy(
+                        headerClock = hc.copy(
+                            customFontPath = nextHcPath,
+                            customFontName = nextHcName
+                        )
+                    )
+                )
+            } else {
+                config.quickSettings
+            }
+        )
+    }
+
     fun loadRawFileTypeface(filePath: String): Typeface? {
         if (filePath.isBlank()) return null
         // Check cache before canonicalPath / File I/O to avoid per-frame realpath() syscalls at 120Hz.

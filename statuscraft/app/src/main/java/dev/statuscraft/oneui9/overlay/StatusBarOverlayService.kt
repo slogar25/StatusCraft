@@ -2304,7 +2304,10 @@ class StatusBarOverlayService : Service() {
 
         shizukuBridge = ShizukuBridge(this)
         syncNativeNowBarYield(immediate = true)
-        lastSentShizukuFullSyncSignature = buildShizukuFullSyncSignature(config)
+        lastSentShizukuFullSyncSignature = null
+        if (config.autoHideStockIcons) {
+            syncShizukuFullConfigIfChanged()
+        }
         syncBackdropOverlay()
         syncOverlayHostVisibility()
         syncLeftLogoOverlay()
@@ -3396,9 +3399,9 @@ class StatusBarOverlayService : Service() {
     private fun syncShizukuFullConfigIfChanged(): Boolean {
         val signature = buildShizukuFullSyncSignature(config)
         if (signature == lastSentShizukuFullSyncSignature) return false
-        lastSentShizukuFullSyncSignature = signature
         val bridge = shizukuBridge ?: return false
         if (!bridge.hasShizukuPermission()) return false
+        lastSentShizukuFullSyncSignature = signature
         if (config.autoHideStockIcons) {
             val hideClock = config.shouldHideStockClock() && !yieldedToNativeNowBar
             val hideNotifs = config.shouldReplaceStockNotifications() && !yieldedToNativeNowBar
@@ -4521,8 +4524,18 @@ class StatusBarOverlayService : Service() {
         fallbackIslandAlertQueue.clear()
         observedAclAddresses.clear()
         observedBtBatteryByAddress.clear()
-        shizukuBridge?.release()
+        val bridgeToClose = shizukuBridge
         shizukuBridge = null
+        if (bridgeToClose != null) {
+            if (!ConfigStore.isOverlayDesired(this) &&
+                config.autoHideStockIcons &&
+                bridgeToClose.hasShizukuPermission()
+            ) {
+                bridgeToClose.restoreStockStatusBar { bridgeToClose.release() }
+            } else {
+                bridgeToClose.release()
+            }
+        }
         requestTileSync()
         if (initializedSuccessfully) {
             publishRenderState(layoutChanged = true)

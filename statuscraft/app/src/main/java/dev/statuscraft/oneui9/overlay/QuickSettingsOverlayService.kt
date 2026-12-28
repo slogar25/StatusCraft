@@ -214,10 +214,14 @@ class QuickSettingsOverlayService : AccessibilityService() {
             }
         }
 
-        fun executeQuickTapAction(actionId: String, customAppPackage: String = ""): Boolean {
+        fun executeQuickTapAction(
+            actionId: String,
+            customAppPackage: String = "",
+            sourceSlot: String = "quick_tap"
+        ): Boolean {
             val svc = instanceRef?.get() ?: return false
             svc.mainHandler.post {
-                svc.executeQuickTapActionInternal(actionId, customAppPackage)
+                svc.executeQuickTapActionInternal(actionId, customAppPackage, sourceSlot)
             }
             return true
         }
@@ -2272,9 +2276,20 @@ class QuickSettingsOverlayService : AccessibilityService() {
             }
         }
 
-        // Ensure StatusCraft's own Live Pill hitbox always stays stacked ABOVE any newly added quick-tap zone window
-        if (addedAnyWindow && pillHitboxView != null) {
-            detachLivePillHitbox()
+        // Ensure StatusCraft's own Live Pill hitbox and compact Dynamic Island always stay stacked ABOVE any newly added quick-tap zone window
+        if (addedAnyWindow) {
+            if (pillHitboxView != null) {
+                detachLivePillHitbox()
+            }
+            val liveView = islandLiveView
+            val liveParams = islandLiveParams
+            if (liveView != null && liveParams != null && !islandLiveDismissing) {
+                try {
+                    windowManager.removeView(liveView)
+                    windowManager.addView(liveView, liveParams)
+                } catch (_: Throwable) {
+                }
+            }
         }
     }
 
@@ -2326,7 +2341,11 @@ class QuickSettingsOverlayService : AccessibilityService() {
         return startActivitySafely(Intent(Settings.ACTION_SETTINGS))
     }
 
-    private fun executeQuickTapActionInternal(actionId: String, customAppPackage: String = ""): Boolean {
+    private fun executeQuickTapActionInternal(
+        actionId: String,
+        customAppPackage: String = "",
+        sourceSlot: String = "quick_tap"
+    ): Boolean {
         return when (actionId) {
             "none", "" -> false
             "lock_screen" -> {
@@ -2414,7 +2433,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     TaskerDispatcher.runTask(
                         context = applicationContext,
                         rawTaskName = taskName,
-                        sourceSlot = "quick_tap"
+                        sourceSlot = sourceSlot
                     )
                 }
             }
@@ -7120,6 +7139,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
         private var swipeHandled = false
         private var longPressTriggered = false
         private var touchInsideLivePill = false
+        private val islandLoc = IntArray(2)
 
         private var lastTapUpMs = 0L
         private var lastTapX = 0f
@@ -7140,7 +7160,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     } catch (_: Throwable) {
                     }
                 }
-                executeQuickTapActionInternal(act, pkg)
+                executeQuickTapActionInternal(act, pkg, sourceSlot = zone.name.lowercase(Locale.US))
             }
         }
 
@@ -7155,7 +7175,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     } catch (_: Throwable) {
                     }
                 }
-                executeQuickTapActionInternal(qt.longPressAction, qt.longPressCustomAppPackage)
+                executeQuickTapActionInternal(qt.longPressAction, qt.longPressCustomAppPackage, sourceSlot = "long_press")
             }
         }
 
@@ -7178,6 +7198,17 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 rawY <= (pill.y + pill.height)
         }
 
+        private fun isPointInsideCompactIsland(rawX: Float, rawY: Float): Boolean {
+            val v = islandLiveView ?: return false
+            if (!v.isAttachedToWindow || v.visibility != View.VISIBLE || v.width <= 0 || v.height <= 0) {
+                return false
+            }
+            v.getLocationOnScreen(islandLoc)
+            val left = islandLoc[0].toFloat()
+            val top = islandLoc[1].toFloat()
+            return rawX >= left && rawX <= left + v.width && rawY >= top && rawY <= top + v.height
+        }
+
         private fun resolveZoneAction(qt: QuickTapActionsConfig): Pair<String, String> = when (zone) {
             QuickTapZone.LEFT -> qt.leftTapAction to qt.leftCustomAppPackage
             QuickTapZone.CENTER -> qt.centerTapAction to qt.centerCustomAppPackage
@@ -7194,6 +7225,9 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     downY = event.y
                     downRawX = event.rawX
                     downRawY = event.rawY
+                    if (isPointInsideCompactIsland(downRawX, downRawY)) {
+                        return false
+                    }
                     movedBeyondSlop = false
                     swipeHandled = false
                     longPressTriggered = false
@@ -7266,7 +7300,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                                 } catch (_: Throwable) {
                                 }
                             }
-                            executeQuickTapActionInternal(qt.doubleTapAction, qt.doubleTapCustomAppPackage)
+                            executeQuickTapActionInternal(qt.doubleTapAction, qt.doubleTapCustomAppPackage, sourceSlot = "double_tap")
                         } else {
                             lastTapUpMs = now
                             lastTapX = downX
@@ -7284,7 +7318,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                             } catch (_: Throwable) {
                             }
                         }
-                        executeQuickTapActionInternal(zoneAction, zonePkg)
+                        executeQuickTapActionInternal(zoneAction, zonePkg, sourceSlot = zone.name.lowercase(Locale.US))
                     }
                     return true
                 }

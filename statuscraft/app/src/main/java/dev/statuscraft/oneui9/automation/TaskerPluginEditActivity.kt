@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.statuscraft.oneui9.model.BUILTIN_PRESETS
+import dev.statuscraft.oneui9.model.BuiltInQsHeaderBanners
 import dev.statuscraft.oneui9.model.ConfigStore
 
 /**
@@ -49,7 +50,8 @@ class TaskerPluginEditActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val existingCmd = AutomationCommandParser.parseBundle(
-            intent?.getBundleExtra(StatusCraftAutomationContract.EXTRA_LOCALE_BUNDLE)
+            intent?.getBundleExtra(StatusCraftAutomationContract.EXTRA_LOCALE_BUNDLE),
+            preserveVariables = true
         )
         val userPresets = ConfigStore.loadUserPresets(this).map { it.name }
         val builtinNames = BUILTIN_PRESETS.map { it.name }
@@ -126,7 +128,7 @@ private fun TaskerPluginEditorScreen(
             (initialCommand as? AutomationCommand.ApplyPreset)?.query
                 ?: userPresetNames.firstOrNull()
                 ?: builtinPresetNames.firstOrNull()
-                ?: "One UI 9 Clean"
+                ?: "One UI 9 Refined"
         )
     }
     var keepCalibration by remember {
@@ -182,7 +184,7 @@ private fun TaskerPluginEditorScreen(
         "overlay_on" -> AutomationCommand.SetOverlay("on")
         "overlay_off" -> AutomationCommand.SetOverlay("off")
         "overlay_toggle" -> AutomationCommand.SetOverlay("toggle")
-        "preset" -> AutomationCommand.ApplyPreset(presetName.trim().ifBlank { "One UI 9 Clean" }, keepCalibration)
+        "preset" -> AutomationCommand.ApplyPreset(presetName.trim().ifBlank { "One UI 9 Refined" }, keepCalibration)
         "accent" -> AutomationCommand.SetAccent(accentColor.trim().ifBlank { "adaptive" })
         "module" -> AutomationCommand.ToggleModule(
             module = moduleId,
@@ -196,7 +198,7 @@ private fun TaskerPluginEditorScreen(
         "pill_show" -> AutomationCommand.ShowLivePill(
             text = pillText.trim().ifBlank { "StatusCraft" },
             subText = pillSubText.trim(),
-            colorHex = AutomationCommandParser.sanitizeHexColor(pillColor) ?: "#2563EB",
+            colorHex = AutomationCommandParser.sanitizeHexColorOrTaskerVar(pillColor) ?: "#2563EB",
             icon = pillIcon,
             durationSec = pillDuration.trim().toIntOrNull()?.coerceIn(0, 86400) ?: 0,
             tapTask = pillTapTask.trim()
@@ -207,7 +209,7 @@ private fun TaskerPluginEditorScreen(
         } else {
             AutomationCommand.SetModeBadge(
                 text = modeBadgeText.trim().ifBlank { "Mode" },
-                colorHex = AutomationCommandParser.sanitizeHexColor(modeBadgeColor).orEmpty(),
+                colorHex = AutomationCommandParser.sanitizeHexColorOrTaskerVar(modeBadgeColor).orEmpty(),
                 enabled = true
             )
         }
@@ -268,7 +270,7 @@ private fun TaskerPluginEditorScreen(
                     }
                     Text("Built-In Presets", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        builtinPresetNames.take(8).forEach { name ->
+                        builtinPresetNames.forEach { name ->
                             FilterChip(
                                 selected = presetName.equals(name, ignoreCase = true),
                                 onClick = { presetName = name },
@@ -328,7 +330,7 @@ private fun TaskerPluginEditorScreen(
                 "banner" -> {
                     Text("Banner Category", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("All", "Heroes", "Retro", "Cars", "Nature", "Space", "Abstract").forEach { cat ->
+                        BuiltInQsHeaderBanners.categories.forEach { cat ->
                             FilterChip(
                                 selected = bannerCategory.equals(cat, ignoreCase = true),
                                 onClick = { bannerCategory = cat },

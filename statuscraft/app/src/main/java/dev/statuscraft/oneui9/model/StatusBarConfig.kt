@@ -1176,10 +1176,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "velo",
             batteryStyle = "velo_capsule",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 85,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1195,10 +1197,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "plush",
             batteryStyle = "plush_capsule",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 85,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1214,10 +1218,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "halo",
             batteryStyle = "halo_capsule",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 85,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1233,10 +1239,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "slate",
             batteryStyle = "slate_pill",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 85,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1252,10 +1260,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "pulse",
             batteryStyle = "pulse_pill",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 85,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1271,10 +1281,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "prism",
             batteryStyle = "prism_pill",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 85,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1290,10 +1302,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "glyph",
             batteryStyle = "glyph_pill",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 85,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1309,10 +1323,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "chip",
             batteryStyle = "chip_badge",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 85,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1328,10 +1344,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "apex",
             batteryStyle = "apex_bar",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 25,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1347,10 +1365,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "air",
             batteryStyle = "air_capsule",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 90,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1366,10 +1386,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "pixel8",
             batteryStyle = "pixel8_bar",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 10,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1385,10 +1407,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "oneui9_arc",
             batteryStyle = "oneui9_pill",
             batteryPercentMode = "inside",
+            hideBatteryIcon = false,
             cornerRadius = 85,
             iconSpacing = 6,
             colorMode = "adaptive",
             batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryChargingAnimation = "pulse_bolt",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
@@ -1404,12 +1428,16 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "ios_solid",
             batteryStyle = "ios_dynamic",
             batteryPercentMode = "inside",
+            hideBatteryIcon = false,
             cornerRadius = 95,
             iconSpacing = 7,
             colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
             batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "default"),
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     },
@@ -1420,12 +1448,16 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "pixel_fan",
             batteryStyle = "vertical_classic",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 35,
             iconSpacing = 6,
             colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
             batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "default"),
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     },
@@ -1436,12 +1468,16 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "minimal_bars",
             batteryStyle = "circular_ring",
             batteryPercentMode = "inside",
+            hideBatteryIcon = false,
             cornerRadius = 100,
             iconSpacing = 8,
             colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
             batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "default"),
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     },
@@ -1452,12 +1488,16 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "dot_matrix",
             batteryStyle = "dotted_ring",
             batteryPercentMode = "outside_left",
+            hideBatteryIcon = false,
             cornerRadius = 100,
             iconSpacing = 7,
             colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
             batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "default"),
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     },
@@ -1468,12 +1508,16 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "minimal_bars",
             batteryStyle = "text_only",
             batteryPercentMode = "outside_right",
+            hideBatteryIcon = false,
             cornerRadius = 60,
             iconSpacing = 6,
             colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
             batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "default"),
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     },
@@ -1484,14 +1528,18 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "sharp_chevron",
             batteryStyle = "segmented_4",
             batteryPercentMode = "outside_right",
+            hideBatteryIcon = false,
             cornerRadius = 35,
             iconSpacing = 7,
             colorMode = "custom",
             customTintColor = "#38BDF8",
+            batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "gradient",
             batteryChargingAnimation = "energy_sweep",
             batteryColorRules = BatteryColorRules(enabled = false),
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = true, intensity = 11, colorMode = "custom", customColor = "#38BDF8"),
+            systemIcons = c.systemIcons.copy(iconStyle = "default"),
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     },
@@ -1502,14 +1550,18 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "ring_beacon",
             batteryStyle = "liquid_capsule",
             batteryPercentMode = "inside",
+            hideBatteryIcon = false,
             cornerRadius = 95,
             iconSpacing = 7,
             colorMode = "custom",
             customTintColor = "#22C55E",
+            batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "gradient",
             batteryChargingAnimation = "fill_wave",
             batteryColorRules = BatteryColorRules(enabled = false),
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = true, intensity = 10, colorMode = "custom", customColor = "#22C55E"),
+            systemIcons = c.systemIcons.copy(iconStyle = "default"),
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     },
@@ -1520,14 +1572,18 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "capsule_stack",
             batteryStyle = "dash_gauge",
             batteryPercentMode = "outside_right",
+            hideBatteryIcon = false,
             cornerRadius = 85,
             iconSpacing = 7,
             colorMode = "custom",
             customTintColor = "#A855F7",
+            batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "gradient",
             batteryChargingAnimation = "pulse_bolt",
             batteryColorRules = BatteryColorRules(enabled = false),
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = true, intensity = 12, colorMode = "custom", customColor = "#A855F7"),
+            systemIcons = c.systemIcons.copy(iconStyle = "default"),
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     },
@@ -1538,12 +1594,16 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "sharp_chevron",
             batteryStyle = "segmented_4",
             batteryPercentMode = "outside_right",
+            hideBatteryIcon = false,
             cornerRadius = 15,
             iconSpacing = 7,
             colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "solid",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
             batteryColorRules = BatteryColorRules(enabled = false),
+            systemIcons = c.systemIcons.copy(iconStyle = "default"),
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     },
@@ -1554,9 +1614,12 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
             wifiStyle = "ring_beacon",
             batteryStyle = "dash_gauge",
             batteryPercentMode = "outside_right",
+            hideBatteryIcon = false,
             cornerRadius = 65,
             iconSpacing = 6,
             colorMode = "adaptive",
+            batteryPercentColorMode = "adaptive",
+            batteryPercentStyle = BatteryPercentStyleConfig(),
             batteryFillStyle = "gradient",
             batteryNeonGlow = BatteryNeonGlowConfig(enabled = false),
             batteryColorRules = BatteryColorRules(
@@ -1569,6 +1632,7 @@ val BUILTIN_PRESETS: List<PresetMeta> = listOf(
                 midLowColor = "#F97316",
                 lowColor = "#EF4444"
             ),
+            systemIcons = c.systemIcons.copy(iconStyle = "default"),
             customIconPack = c.customIconPack.copy(useCustomSignal = false, useCustomBattery = false)
         )
     }
@@ -1629,6 +1693,7 @@ object ConfigStore {
     private const val KEY_AUTOMATION_KEEP_CAL = "automation_keep_calibration_v1"
     private const val KEY_AUTOMATION_LAST_EVENT = "automation_last_event_v1"
     const val KEY_AUTOMATION_LAST_EVENT_MS = "automation_last_event_ms_v1"
+    private const val KEY_MODE_BADGE_BACKUP_LOGO = "automation_mode_badge_backup_logo_v1"
     private val SAFE_PACKAGE_NAME_REGEX = Regex("^[A-Za-z][A-Za-z0-9_.]*$")
 
     fun sanitizePackageName(raw: String?, fallback: String): String {
@@ -1690,6 +1755,49 @@ object ConfigStore {
             .putString(KEY_AUTOMATION_LAST_EVENT, summary.take(160))
             .putLong(KEY_AUTOMATION_LAST_EVENT_MS, System.currentTimeMillis())
             .apply()
+    }
+
+    fun hasModeBadgeBackupLogo(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.contains(KEY_MODE_BADGE_BACKUP_LOGO)
+    }
+
+    fun saveModeBadgeBackupLogo(context: Context, logo: StatusBarLogoConfig) {
+        val obj = JSONObject().apply {
+            put("enabled", logo.enabled)
+            put("logoId", logo.logoId)
+            put("position", logo.position)
+            put("size", logo.size)
+            put("colorMode", logo.colorMode)
+            put("customColor", logo.customColor)
+            logo.customImageDataUrl?.let { put("customImageDataUrl", it) }
+            logo.customImageName?.let { put("customImageName", it) }
+            put("customBadgeText", logo.customBadgeText)
+        }
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_MODE_BADGE_BACKUP_LOGO, obj.toString()).apply()
+    }
+
+    fun consumeModeBadgeBackupLogo(context: Context): StatusBarLogoConfig? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_MODE_BADGE_BACKUP_LOGO, null) ?: return null
+        prefs.edit().remove(KEY_MODE_BADGE_BACKUP_LOGO).apply()
+        return try {
+            val o = JSONObject(raw)
+            StatusBarLogoConfig(
+                enabled = o.optBoolean("enabled", false),
+                logoId = o.optString("logoId", "batman"),
+                position = o.optString("position", "left_of_clock"),
+                size = o.optInt("size", 16),
+                colorMode = o.optString("colorMode", "adaptive"),
+                customColor = o.optString("customColor", "#FACC15"),
+                customImageDataUrl = o.optString("customImageDataUrl", "").ifBlank { null },
+                customImageName = o.optString("customImageName", "").ifBlank { null },
+                customBadgeText = o.optString("customBadgeText", "")
+            )
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     fun isSetupChecklistDismissed(context: Context): Boolean {
@@ -1866,7 +1974,10 @@ object ConfigStore {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val editor = prefs.edit().putString(KEY_AUTO_SWITCH_PRESET_JSON, jsonStr)
         if (!cfg.enabled) {
-            editor.remove(KEY_AUTO_SWITCH_LAST_SLOT)
+            editor
+                .remove(KEY_AUTO_SWITCH_LAST_SLOT)
+                .remove(KEY_AUTO_SWITCH_LAST_NAME)
+                .remove(KEY_AUTO_SWITCH_LAST_APPLIED_MS)
         }
         editor.apply()
     }
@@ -2599,7 +2710,7 @@ object ConfigStore {
         }
 
         return StatusBarConfig(
-            presetId = BuiltInIconPacks.normalizePresetId(o.optString("presetId", "oneui9_clean")),
+            presetId = BuiltInIconPacks.normalizePresetId(o.optString("presetId", "oneui9_refined")),
             signalStyle = BuiltInIconPacks.normalizePackId(o.optString("signalStyle", "oneui9")),
             wifiStyle = BuiltInIconPacks.normalizePackId(o.optString("wifiStyle", "oneui9_arc")),
             batteryStyle = BuiltInIconPacks.normalizeBatteryStyleId(o.optString("batteryStyle", "oneui9_pill")),

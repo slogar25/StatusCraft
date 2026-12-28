@@ -24,13 +24,16 @@ import dev.statuscraft.oneui9.R
 import dev.statuscraft.oneui9.model.BUILTIN_PRESETS
 import dev.statuscraft.oneui9.model.BuiltInQsHeaderBanners
 import dev.statuscraft.oneui9.model.ConfigStore
+import dev.statuscraft.oneui9.model.PresetAutoSwitchEngine
 import dev.statuscraft.oneui9.model.StatusBarConfig
+import dev.statuscraft.oneui9.model.StatusBarFontManager
 import dev.statuscraft.oneui9.overlay.StatusBarOverlayService
 import dev.statuscraft.oneui9.overlay.StatusCraftNotificationListener
 import dev.statuscraft.oneui9.overlay.StatusCraftTileService
 import dev.statuscraft.oneui9.render.LiveNotificationPill
 import dev.statuscraft.oneui9.render.LivePillAction
 import dev.statuscraft.oneui9.render.LivePillCategory
+import dev.statuscraft.oneui9.shizuku.ShizukuBridge
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -59,6 +62,7 @@ object StatusCraftAutomationContract {
     const val ACTION_LOCALE_FIRE_SETTING = "com.twofortyfouram.locale.intent.action.FIRE_SETTING"
     const val EXTRA_LOCALE_BUNDLE = "com.twofortyfouram.locale.intent.extra.BUNDLE"
     const val EXTRA_LOCALE_BLURB = "com.twofortyfouram.locale.intent.extra.BLURB"
+    const val EXTRA_TASKER_VARIABLE_REPLACE_KEYS = "net.dinglisch.android.tasker.extras.VARIABLE_REPLACE_KEYS"
     const val PLUGIN_KEY_COMMAND_TYPE = "sc_cmd_type"
 
     // Standard Extras
@@ -230,6 +234,7 @@ object StatusCraftAutomationContract {
             is AutomationCommand.SetOverlay -> {
                 b.putString(PLUGIN_KEY_COMMAND_TYPE, "overlay")
                 b.putString(EXTRA_STATE, command.state)
+                b.putString(EXTRA_TASKER_VARIABLE_REPLACE_KEYS, EXTRA_STATE)
                 when (command.state) {
                     "on" -> "Turn StatusCraft On"
                     "off" -> "Turn StatusCraft Off"
@@ -240,6 +245,7 @@ object StatusCraftAutomationContract {
                 b.putString(PLUGIN_KEY_COMMAND_TYPE, "preset")
                 b.putString(EXTRA_PRESET, command.query)
                 command.keepCalibration?.let { b.putBoolean(EXTRA_KEEP_CALIBRATION, it) }
+                b.putString(EXTRA_TASKER_VARIABLE_REPLACE_KEYS, EXTRA_PRESET)
                 "Apply Preset: ${command.query}"
             }
             is AutomationCommand.SetAccent -> {
@@ -247,6 +253,7 @@ object StatusCraftAutomationContract {
                 b.putString(EXTRA_COLOR, command.color)
                 command.neonGlow?.let { b.putBoolean(EXTRA_GLOW, it) }
                 command.neonGlowColor?.let { b.putString(EXTRA_GLOW_COLOR, it) }
+                b.putString(EXTRA_TASKER_VARIABLE_REPLACE_KEYS, "$EXTRA_COLOR $EXTRA_GLOW_COLOR")
                 if (command.color.equals("adaptive", ignoreCase = true)) {
                     "Set Status Bar Tint: Adaptive"
                 } else {
@@ -257,6 +264,7 @@ object StatusCraftAutomationContract {
                 b.putString(PLUGIN_KEY_COMMAND_TYPE, "module")
                 b.putString(EXTRA_MODULE, command.module)
                 command.enabled?.let { b.putBoolean(EXTRA_ENABLED, it) }
+                b.putString(EXTRA_TASKER_VARIABLE_REPLACE_KEYS, EXTRA_MODULE)
                 val modLabel = VALID_MODULES.firstOrNull { it.first == command.module }?.second ?: command.module
                 val stateLabel = when (command.enabled) {
                     true -> "On"
@@ -269,6 +277,7 @@ object StatusCraftAutomationContract {
                 b.putString(PLUGIN_KEY_COMMAND_TYPE, "banner")
                 b.putString(EXTRA_CATEGORY, command.category)
                 b.putString(EXTRA_BANNER_ID, command.bannerId)
+                b.putString(EXTRA_TASKER_VARIABLE_REPLACE_KEYS, "$EXTRA_CATEGORY $EXTRA_BANNER_ID")
                 if (command.category.isNotBlank() && !command.category.equals("All", ignoreCase = true)) {
                     "Rotate QS Banner (${command.category})"
                 } else {
@@ -285,11 +294,16 @@ object StatusCraftAutomationContract {
                 b.putInt(EXTRA_DURATION_SEC, command.durationSec)
                 b.putInt(EXTRA_COUNTDOWN_SEC, command.countdownSec)
                 b.putString(EXTRA_TAP_TASK, command.tapTask)
+                b.putString(
+                    EXTRA_TASKER_VARIABLE_REPLACE_KEYS,
+                    "$EXTRA_ID $EXTRA_TEXT $EXTRA_SUBTEXT $EXTRA_COLOR $EXTRA_ICON $EXTRA_TAP_TASK"
+                )
                 "Show Live Pill: ${command.text}"
             }
             is AutomationCommand.DismissLivePill -> {
                 b.putString(PLUGIN_KEY_COMMAND_TYPE, "pill_dismiss")
                 if (!command.id.isNullOrBlank()) b.putString(EXTRA_ID, command.id)
+                b.putString(EXTRA_TASKER_VARIABLE_REPLACE_KEYS, EXTRA_ID)
                 "Dismiss Custom Live Pill"
             }
             is AutomationCommand.SetModeBadge -> {
@@ -298,6 +312,7 @@ object StatusCraftAutomationContract {
                 b.putString(EXTRA_LOGO_ID, command.logoId)
                 b.putString(EXTRA_COLOR, command.colorHex)
                 if (command.enabled != null) b.putBoolean(EXTRA_ENABLED, command.enabled)
+                b.putString(EXTRA_TASKER_VARIABLE_REPLACE_KEYS, "$EXTRA_TEXT $EXTRA_LOGO_ID $EXTRA_COLOR")
                 if (command.enabled == false) "Clear Mode Badge" else "Mode Badge: ${command.text.ifBlank { command.logoId }}"
             }
         }
@@ -341,6 +356,8 @@ data class AutomationExecutionResult(
 
 object AutomationCommandParser {
 
+    private val TASKER_VAR_REGEX = Regex("%[A-Za-z0-9_]+")
+
     fun parseBooleanValue(raw: Any?): Boolean? = when (raw) {
         is Boolean -> raw
         is Number -> raw.toInt() != 0
@@ -366,10 +383,22 @@ object AutomationCommandParser {
         return withHash.uppercase(Locale.US)
     }
 
-    fun parseBundle(bundle: Bundle?): AutomationCommand? {
+    fun sanitizeHexColorOrTaskerVar(raw: String?): String? {
+        val cleaned = raw?.trim().orEmpty()
+        if (cleaned.isEmpty()) return null
+        if (TASKER_VAR_REGEX.matches(cleaned)) return cleaned
+        return sanitizeHexColor(cleaned)
+    }
+
+    fun parseBundle(bundle: Bundle?, preserveVariables: Boolean = false): AutomationCommand? {
         if (bundle == null) return null
         val type = bundle.getString(StatusCraftAutomationContract.PLUGIN_KEY_COMMAND_TYPE)
             ?.trim()?.lowercase(Locale.US).orEmpty()
+        val sanitizeColor: (String?) -> String? = if (preserveVariables) {
+            ::sanitizeHexColorOrTaskerVar
+        } else {
+            ::sanitizeHexColor
+        }
         return when (type) {
             "overlay" -> {
                 val st = normalizeOverlayState(
@@ -392,7 +421,7 @@ object AutomationCommandParser {
                 if (c.isEmpty()) null else AutomationCommand.SetAccent(
                     color = c,
                     neonGlow = parseBooleanValue(bundle.get(StatusCraftAutomationContract.EXTRA_GLOW)),
-                    neonGlowColor = sanitizeHexColor(bundle.getString(StatusCraftAutomationContract.EXTRA_GLOW_COLOR))
+                    neonGlowColor = sanitizeColor(bundle.getString(StatusCraftAutomationContract.EXTRA_GLOW_COLOR))
                 )
             }
             "module" -> {
@@ -414,7 +443,7 @@ object AutomationCommandParser {
                     id = bundle.getString(StatusCraftAutomationContract.EXTRA_ID)?.trim()?.ifBlank { "default" }?.take(32) ?: "default",
                     text = txt,
                     subText = bundle.getString(StatusCraftAutomationContract.EXTRA_SUBTEXT)?.trim().orEmpty().take(80),
-                    colorHex = sanitizeHexColor(bundle.getString(StatusCraftAutomationContract.EXTRA_COLOR)) ?: "#2563EB",
+                    colorHex = sanitizeColor(bundle.getString(StatusCraftAutomationContract.EXTRA_COLOR)) ?: "#2563EB",
                     icon = bundle.getString(StatusCraftAutomationContract.EXTRA_ICON)?.trim()?.lowercase(Locale.US)?.ifBlank { "bolt" } ?: "bolt",
                     durationSec = parseIntValue(bundle.get(StatusCraftAutomationContract.EXTRA_DURATION_SEC), 0).coerceIn(0, 86400),
                     countdownSec = parseIntValue(bundle.get(StatusCraftAutomationContract.EXTRA_COUNTDOWN_SEC), 0).coerceIn(0, 86400),
@@ -427,7 +456,7 @@ object AutomationCommandParser {
             "mode_badge" -> AutomationCommand.SetModeBadge(
                 text = bundle.getString(StatusCraftAutomationContract.EXTRA_TEXT)?.trim().orEmpty().take(18),
                 logoId = bundle.getString(StatusCraftAutomationContract.EXTRA_LOGO_ID)?.trim().orEmpty().take(32),
-                colorHex = sanitizeHexColor(bundle.getString(StatusCraftAutomationContract.EXTRA_COLOR)).orEmpty(),
+                colorHex = sanitizeColor(bundle.getString(StatusCraftAutomationContract.EXTRA_COLOR)).orEmpty(),
                 enabled = if (bundle.containsKey(StatusCraftAutomationContract.EXTRA_ENABLED)) {
                     parseBooleanValue(bundle.get(StatusCraftAutomationContract.EXTRA_ENABLED))
                 } else null
@@ -686,7 +715,7 @@ object CustomAutomationPillStore {
             )
             actions.add(LivePillAction(title = "Run", intent = runPi))
         }
-        val dismissIntent = Intent(appCtx, AutomationCommandReceiver::class.java).apply {
+        val dismissIntent = Intent(appCtx, InternalAutomationActionReceiver::class.java).apply {
             action = StatusCraftAutomationContract.ACTION_DISMISS_LIVE_PILL
             putExtra(StatusCraftAutomationContract.EXTRA_ID, safeId)
         }
@@ -1015,7 +1044,14 @@ object StatusCraftAutomationEngine {
             is AutomationCommand.RotateBanner -> handleRotateBanner(appCtx, command)
             is AutomationCommand.ShowLivePill -> {
                 CustomAutomationPillStore.showPill(appCtx, command)
-                AutomationExecutionResult(true, "Live Pill: ${command.text}")
+                val cfg = ConfigStore.load(appCtx)
+                val canDisplay = cfg.usesStatusCraftLivePill() || cfg.usesDynamicIslandLiveActivities()
+                val msg = if (canDisplay) {
+                    "Live Pill: ${command.text}"
+                } else {
+                    "Live Pill queued (enable Live Pill or Full Island to display)"
+                }
+                AutomationExecutionResult(true, msg)
             }
             is AutomationCommand.DismissLivePill -> {
                 CustomAutomationPillStore.dismissPill(command.id)
@@ -1056,9 +1092,19 @@ object StatusCraftAutomationEngine {
                 }
             }
         } else {
+            val wasRunning = StatusBarOverlayService.isRunning
+            val autoHide = ConfigStore.load(context).autoHideStockIcons
             ConfigStore.setOverlayDesired(context, false)
             try {
                 context.stopService(Intent(context, StatusBarOverlayService::class.java))
+                if (!wasRunning || !autoHide) {
+                    val bridge = ShizukuBridge(context)
+                    if (bridge.hasShizukuPermission()) {
+                        bridge.restoreStockStatusBar { bridge.release() }
+                    } else {
+                        bridge.release()
+                    }
+                }
                 requestTileRefresh(context)
                 AutomationExecutionResult(true, "Overlay turned OFF")
             } catch (_: Throwable) {
@@ -1079,8 +1125,15 @@ object StatusCraftAutomationEngine {
 
         val targetPair: Pair<StatusBarConfig, String>? = if (matchedUser != null) {
             try {
-                val parsed = ConfigStore.fromJson(matchedUser.configJson)
-                (if (keepCal) preserveCalibration(parsed, current) else parsed) to matchedUser.name
+                val parsed = StatusBarFontManager.sanitizeConfigFonts(
+                    context,
+                    ConfigStore.fromJson(matchedUser.configJson)
+                )
+                (if (keepCal) {
+                    PresetAutoSwitchEngine.preserveCalibrationAndPersonalSettings(parsed, current)
+                } else {
+                    parsed
+                }) to matchedUser.name
             } catch (_: Throwable) {
                 null
             }
@@ -1090,7 +1143,11 @@ object StatusCraftAutomationEngine {
                 ?: BUILTIN_PRESETS.firstOrNull { it.name.contains(q, ignoreCase = true) }
             if (matchedBuiltin != null) {
                 val applied = matchedBuiltin.apply(current)
-                (if (keepCal) preserveCalibration(applied, current) else applied) to matchedBuiltin.name
+                (if (keepCal) {
+                    PresetAutoSwitchEngine.preserveCalibrationAndPersonalSettings(applied, current)
+                } else {
+                    applied
+                }) to matchedBuiltin.name
             } else {
                 null
             }
@@ -1228,12 +1285,15 @@ object StatusCraftAutomationEngine {
         val logo = current.customLogo
         val turnOff = cmd.enabled == false || (cmd.text.isBlank() && cmd.logoId.isBlank() && cmd.enabled != true)
         val nextLogo = if (turnOff) {
-            logo.copy(
+            ConfigStore.consumeModeBadgeBackupLogo(context) ?: logo.copy(
                 enabled = false,
                 customBadgeText = "",
                 logoId = if (logo.logoId == "mode_text") "batman" else logo.logoId
             )
         } else {
+            if (!ConfigStore.hasModeBadgeBackupLogo(context)) {
+                ConfigStore.saveModeBadgeBackupLogo(context, logo)
+            }
             val safeColor = AutomationCommandParser.sanitizeHexColor(cmd.colorHex)
             val useText = cmd.text.isNotBlank()
             logo.copy(
@@ -1251,63 +1311,6 @@ object StatusCraftAutomationEngine {
         ConfigStore.save(context, current.copy(customLogo = nextLogo))
         val msg = if (turnOff) "Mode Badge cleared" else "Mode Badge: ${nextLogo.customBadgeText.ifBlank { nextLogo.logoId }}"
         return AutomationExecutionResult(true, msg)
-    }
-
-    private fun preserveCalibration(target: StatusBarConfig, current: StatusBarConfig): StatusBarConfig {
-        val curQs = current.quickSettings
-        val curHb = curQs.headerBanner
-        val impQs = target.quickSettings
-        val impHb = impQs.headerBanner
-        return target.copy(
-            overlayOffsetX = current.overlayOffsetX,
-            overlayOffsetY = current.overlayOffsetY,
-            clockOverlayOffsetY = current.clockOverlayOffsetY,
-            dualStatusBar = target.dualStatusBar.copy(
-                clockOffsetX = current.dualStatusBar.clockOffsetX,
-                clockOffsetY = current.dualStatusBar.clockOffsetY,
-                clockCenterOffsetX = current.dualStatusBar.clockCenterOffsetX,
-                singleRowNotifOffsetX = current.dualStatusBar.singleRowNotifOffsetX,
-                singleRowNotifOffsetY = current.dualStatusBar.singleRowNotifOffsetY,
-                ignoredNotificationPackages = current.dualStatusBar.ignoredNotificationPackages
-            ),
-            dynamicIsland = target.dynamicIsland.copy(
-                offsetYDp = current.dynamicIsland.offsetYDp,
-                mutedPackages = current.dynamicIsland.mutedPackages
-            ),
-            quickSettings = impQs.copy(
-                useCustomPosition = curQs.useCustomPosition,
-                offsetX = curQs.offsetX,
-                offsetY = curQs.offsetY,
-                pixelCompat = curQs.pixelCompat,
-                headerBanner = impHb.copy(
-                    autoAlignCutout = curHb.autoAlignCutout,
-                    cutoutTopDp = curHb.cutoutTopDp,
-                    cutoutHeightDp = curHb.cutoutHeightDp,
-                    cutoutWidthDp = curHb.cutoutWidthDp,
-                    cutoutRightMarginDp = curHb.cutoutRightMarginDp,
-                    leftCutoutLeftMarginDp = curHb.leftCutoutLeftMarginDp,
-                    leftCutoutWidthDp = curHb.leftCutoutWidthDp,
-                    leftCutoutHeightDp = curHb.leftCutoutHeightDp,
-                    stockClockMaskWidthDp = curHb.stockClockMaskWidthDp,
-                    stockClockMaskHeightDp = curHb.stockClockMaskHeightDp,
-                    stockClockMaskOffsetXDp = curHb.stockClockMaskOffsetXDp,
-                    stockClockMaskOffsetYDp = curHb.stockClockMaskOffsetYDp
-                )
-            ),
-            weatherBadge = target.weatherBadge.copy(
-                locationMode = current.weatherBadge.locationMode,
-                manualCity = current.weatherBadge.manualCity,
-                latitude = current.weatherBadge.latitude,
-                longitude = current.weatherBadge.longitude,
-                resolvedLocationName = current.weatherBadge.resolvedLocationName,
-                unit = current.weatherBadge.unit
-            ),
-            overlayBehavior = target.overlayBehavior.copy(
-                excludedAppPackages = current.overlayBehavior.excludedAppPackages,
-                perAppContrastOverrides = current.overlayBehavior.perAppContrastOverrides
-            ),
-            quickTapActions = current.quickTapActions
-        )
     }
 
     private fun requestTileRefresh(context: Context) {

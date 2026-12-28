@@ -49,6 +49,7 @@ import dev.statuscraft.oneui9.model.ParsedConfigImport
 import dev.statuscraft.oneui9.model.PresetAutoSwitchEngine
 import dev.statuscraft.oneui9.model.SetupHealthSnapshot
 import dev.statuscraft.oneui9.model.StatusBarConfig
+import dev.statuscraft.oneui9.model.StatusBarFontManager
 import dev.statuscraft.oneui9.model.UserSavedPreset
 import dev.statuscraft.oneui9.overlay.LiveWeatherRepository
 import dev.statuscraft.oneui9.overlay.OverlayRenderBus
@@ -833,7 +834,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onApplyUserPreset = { preset ->
                         vm.runIo {
-                            val res = runCatching { ConfigStore.fromJson(preset.configJson) }
+                            val res = runCatching {
+                                StatusBarFontManager.sanitizeConfigFonts(
+                                    appCtx,
+                                    ConfigStore.fromJson(preset.configJson)
+                                )
+                            }
                             vm.postMain {
                                 res.fold(
                                     onSuccess = { parsed ->
@@ -897,6 +903,7 @@ class MainActivity : ComponentActivity() {
                         } else {
                             vm.runIo {
                                 val built = PresetAutoSwitchEngine.buildSwitchedConfig(
+                                    context = appCtx,
                                     ref = eval.targetRef,
                                     currentConfig = snapshotCfg,
                                     userPresets = presetsSnapshot,
