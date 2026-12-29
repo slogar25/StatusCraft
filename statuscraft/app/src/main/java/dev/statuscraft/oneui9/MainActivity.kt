@@ -1245,6 +1245,8 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
+                        val nextSuppressHun = next.shouldSuppressStockHeadsUp(StatusCraftNotificationListener.isConnected)
+                        val prevSuppressHun = prev.shouldSuppressStockHeadsUp(StatusCraftNotificationListener.isConnected)
                         if (StatusBarOverlayService.isRunning && shizukuBridge.hasShizukuPermission()) {
                             val yielding = next.shouldYieldLeftToNativeNowBar(
                                 hasLiveActivity = StatusCraftNotificationListener.hasNativeNowBarActivity,
@@ -1258,7 +1260,8 @@ class MainActivity : ComponentActivity() {
                                     hideClock = next.shouldHideStockClock() && !yielding,
                                     replaceStockNotifications = next.shouldReplaceStockNotifications() && !yielding,
                                     hideStockBatteryPercent = next.shouldHideStockBatteryPercentInQs(),
-                                    includePixelBatteryKey = next.quickSettings.pixelCompat
+                                    includePixelBatteryKey = next.quickSettings.pixelCompat,
+                                    suppressStockHeadsUp = nextSuppressHun
                                 ) { res ->
                                     runOnUiThread {
                                         res.fold(
@@ -1276,6 +1279,9 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 }
+                                if (nextSuppressHun) {
+                                    shizukuBridge.syncStockHeadsUpSuppression(true) { }
+                                }
                             } else if (
                                 next.autoHideStockIcons && (
                                     next.effectiveBlacklistString() != prev.effectiveBlacklistString() ||
@@ -1285,7 +1291,8 @@ class MainActivity : ComponentActivity() {
                                         next.dualStatusBar.yieldScreenRecordingToNativeNowBar != prev.dualStatusBar.yieldScreenRecordingToNativeNowBar ||
                                         next.dualStatusBar.hideAllNotificationIcons != prev.dualStatusBar.hideAllNotificationIcons ||
                                         next.shouldHideStockBatteryPercentInQs() != prev.shouldHideStockBatteryPercentInQs() ||
-                                        next.quickSettings.pixelCompat != prev.quickSettings.pixelCompat
+                                        next.quickSettings.pixelCompat != prev.quickSettings.pixelCompat ||
+                                        nextSuppressHun != prevSuppressHun
                                 )
                             ) {
                                 shizukuBridge.hideReplacedStockIcons(
@@ -1294,8 +1301,11 @@ class MainActivity : ComponentActivity() {
                                     hideClock = next.shouldHideStockClock() && !yielding,
                                     replaceStockNotifications = next.shouldReplaceStockNotifications() && !yielding,
                                     hideStockBatteryPercent = next.shouldHideStockBatteryPercentInQs(),
-                                    includePixelBatteryKey = next.quickSettings.pixelCompat
+                                    includePixelBatteryKey = next.quickSettings.pixelCompat,
+                                    suppressStockHeadsUp = nextSuppressHun
                                 ) { }
+                            } else if (!next.autoHideStockIcons && nextSuppressHun != prevSuppressHun) {
+                                shizukuBridge.syncStockHeadsUpSuppression(nextSuppressHun) { }
                             }
                         }
                     },
@@ -1343,7 +1353,8 @@ class MainActivity : ComponentActivity() {
                                                             hideClock = updated.shouldHideStockClock() && !yielding,
                                                             replaceStockNotifications = updated.shouldReplaceStockNotifications() && !yielding,
                                                             hideStockBatteryPercent = updated.shouldHideStockBatteryPercentInQs(),
-                                                            includePixelBatteryKey = updated.quickSettings.pixelCompat
+                                                            includePixelBatteryKey = updated.quickSettings.pixelCompat,
+                                                            suppressStockHeadsUp = updated.shouldSuppressStockHeadsUp(StatusCraftNotificationListener.isConnected)
                                                         ) { }
                                                     }
                                                     emitShadeFeedback(
@@ -1420,7 +1431,8 @@ class MainActivity : ComponentActivity() {
                                 hideClock = config.shouldHideStockClock() && !yielding,
                                 replaceStockNotifications = config.shouldReplaceStockNotifications() && !yielding,
                                 hideStockBatteryPercent = config.shouldHideStockBatteryPercentInQs(),
-                                includePixelBatteryKey = config.quickSettings.pixelCompat
+                                includePixelBatteryKey = config.quickSettings.pixelCompat,
+                                suppressStockHeadsUp = config.shouldSuppressStockHeadsUp(StatusCraftNotificationListener.isConnected)
                             ) { res ->
                                 runOnUiThread {
                                     vm.setStatusMessage(
@@ -1488,6 +1500,9 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 }
+                            } else if (shizukuBridge.hasShizukuPermission()) {
+                                shizukuBridge.syncStockHeadsUpSuppression(false) { }
+                                vm.setStatusMessage("Overlay service stopped.")
                             } else {
                                 vm.setStatusMessage("Overlay service stopped.")
                             }
@@ -1619,7 +1634,8 @@ class MainActivity : ComponentActivity() {
                     hideClock = cfg.shouldHideStockClock() && !yielding,
                     replaceStockNotifications = cfg.shouldReplaceStockNotifications() && !yielding,
                     hideStockBatteryPercent = cfg.shouldHideStockBatteryPercentInQs(),
-                    includePixelBatteryKey = cfg.quickSettings.pixelCompat
+                    includePixelBatteryKey = cfg.quickSettings.pixelCompat,
+                    suppressStockHeadsUp = cfg.shouldSuppressStockHeadsUp(StatusCraftNotificationListener.isConnected)
                 ) { res ->
                     runOnUiThread {
                         onStatus(

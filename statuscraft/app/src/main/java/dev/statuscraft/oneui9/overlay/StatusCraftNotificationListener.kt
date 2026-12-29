@@ -2,7 +2,9 @@ package dev.statuscraft.oneui9.overlay
 
 import android.app.ActivityOptions
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -129,7 +131,9 @@ data class IslandAlertEvent(
     val systemEventType: String = "", // "charging" | "bluetooth" | "ringer" | "flashlight"
     val progressFraction: Float = -1f, // 0f..1f optional ring progress
     val badgeText: String = "",
-    val autoHideOverrideMs: Long = 0L
+    val autoHideOverrideMs: Long = 0L,
+    val isRingingAlarm: Boolean = false,
+    val autoCancel: Boolean = false
 )
 
 class StatusCraftNotificationListener : NotificationListenerService() {
@@ -359,6 +363,28 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 p == "com.android.systemui"
         }
 
+        private val DEDICATED_INCALL_UI_PACKAGES = setOf(
+            "com.samsung.android.incallui",
+            "com.android.incallui",
+            "com.android.server.telecom"
+        )
+
+        internal fun isDedicatedInCallUiPackage(pkg: String?): Boolean {
+            val low = pkg?.trim()?.lowercase().orEmpty()
+            if (low.isEmpty()) return false
+            return low in DEDICATED_INCALL_UI_PACKAGES || low.contains(".incallui")
+        }
+
+        internal fun isDialerPackage(pkg: String?): Boolean {
+            val low = pkg?.trim()?.lowercase().orEmpty()
+            if (low.isEmpty()) return false
+            return isDedicatedInCallUiPackage(low) ||
+                low == "com.google.android.dialer" ||
+                low == "com.android.dialer" ||
+                low == "com.samsung.android.dialer" ||
+                low == "com.android.phone"
+        }
+
         private fun isSafeToLaunchPendingIntentForPill(
             pi: PendingIntent,
             isSports: Boolean,
@@ -523,11 +549,11 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
         fun openIslandAlert(context: Context, alert: IslandAlertEvent): Boolean {
             if (alert.isTestDemo) return true
+            var launched = false
             val pi = alert.contentIntent
             if (pi != null && sendPendingIntentAllowingBal(context, pi)) {
-                return true
-            }
-            if (alert.packageName.isNotBlank() && alert.packageName != "com.android.systemui") {
+                launched = true
+            } else if (alert.packageName.isNotBlank() && alert.packageName != "com.android.systemui") {
                 try {
                     val launch = context.packageManager.getLaunchIntentForPackage(alert.packageName)
                     if (launch != null) {
@@ -535,12 +561,15 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
                         )
                         context.startActivity(launch)
-                        return true
+                        launched = true
                     }
                 } catch (_: Throwable) {
                 }
             }
-            return false
+            if (launched && alert.autoCancel) {
+                dismissIslandAlertNotification(alert.key)
+            }
+            return launched
         }
 
         fun triggerIslandAlertAction(
@@ -564,23 +593,35 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             val clean = replyText.trim()
             if (clean.isEmpty()) return false
             if (alert.isTestDemo) return true
-            val qr = alert.quickReply ?: return false
-            val pi = qr.intent ?: return false
-            if (qr.remoteInputs.isEmpty()) return false
+            val svc = instanceRef?.get()
+            var qr = alert.quickReply
+            if (svc != null && alert.key.isNotBlank()) {
+                try {
+                    val liveNotif = svc.activeNotifications?.firstOrNull { it.key == alert.key }?.notification
+                    val liveQr = liveNotif?.let { svc.extractIslandQuickReply(it, alert.title) }
+                    if (liveQr?.intent != null && liveQr.remoteInputs.isNotEmpty()) {
+                        qr = liveQr
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+            val resolvedQr = qr ?: return false
+            val pi = resolvedQr.intent ?: return false
+            if (resolvedQr.remoteInputs.isEmpty()) return false
             return try {
                 val fillIn = Intent()
                 val results = Bundle()
-                for (ri in qr.remoteInputs) {
+                for (ri in resolvedQr.remoteInputs) {
                     results.putCharSequence(ri.resultKey, clean)
                 }
                 android.app.RemoteInput.addResultsToIntent(
-                    qr.remoteInputs.toTypedArray(),
+                    resolvedQr.remoteInputs.toTypedArray(),
                     fillIn,
                     results
                 )
-                val senderCtx = instanceRef?.get() ?: context
+                val senderCtx = svc ?: context
                 pi.send(senderCtx, 0, fillIn)
-                instanceRef?.get()?.scheduleRefresh(160L)
+                svc?.scheduleRefresh(160L)
                 true
             } catch (_: Throwable) {
                 false
@@ -1028,6 +1069,9 @@ class StatusCraftNotificationListener : NotificationListenerService() {
     @Volatile
     private var dynamicIslandMutedPackages: Set<String> = emptySet()
     private val recentIslandAlertFingerprints = ConcurrentHashMap<String, Pair<String, Long>>()
+    private val activeIncomingCallKeys = ConcurrentHashMap.newKeySet<String>()
+    private val activeRingingAlarmKeys = ConcurrentHashMap.newKeySet<String>()
+    private val lastAlertedNotifState = ConcurrentHashMap<String, Long>()
     @Volatile
     private var pendingRefreshWhenDisplayOn: Boolean = false
     @Volatile
@@ -1166,6 +1210,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         super.onListenerConnected()
         instanceRef = WeakReference(this)
         isConnected = true
+        notifyListeners()
         reloadIgnoredPackages()
         val p = getSharedPreferences("statuscraft_oneui9_prefs", Context.MODE_PRIVATE)
         configPrefs = p
@@ -1188,6 +1233,9 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         detachMediaSessionObserver()
         detachAudioPlaybackObserver()
         detachDisplayObserver()
+        activeIncomingCallKeys.clear()
+        activeRingingAlarmKeys.clear()
+        lastAlertedNotifState.clear()
         activeIcons = emptyList()
         activeLivePill = null
         activeLivePills = emptyList()
@@ -1211,6 +1259,9 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         detachMediaSessionObserver()
         detachAudioPlaybackObserver()
         detachDisplayObserver()
+        activeIncomingCallKeys.clear()
+        activeRingingAlarmKeys.clear()
+        lastAlertedNotifState.clear()
         activeIcons = emptyList()
         activeLivePill = null
         activeLivePills = emptyList()
@@ -1306,9 +1357,22 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val removedKey = sbn?.key
         if (!removedKey.isNullOrBlank()) {
             recentIslandAlertFingerprints.remove(removedKey)
+            activeIncomingCallKeys.remove(removedKey)
+            activeRingingAlarmKeys.remove(removedKey)
+            lastAlertedNotifState.remove(removedKey)
             sportsDiagCache.remove(removedKey)
             notifyIslandDismiss(removedKey)
         }
+    }
+
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap?) {
+        super.onNotificationRankingUpdate(rankingMap)
+        scheduleRefresh(REFRESH_DEBOUNCE_MS)
+    }
+
+    override fun onInterruptionFilterChanged(interruptionFilter: Int) {
+        super.onInterruptionFilterChanged(interruptionFilter)
+        scheduleRefresh(REFRESH_DEBOUNCE_MS)
     }
 
     private fun maybeEmitIslandAlert(sbn: StatusBarNotification) {
@@ -1325,18 +1389,92 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         val flags = notif.flags
         if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
-        // Detect incoming ringing calls (they use ongoing/fullScreenIntent and must always surface)
+        val extras = notif.extras ?: Bundle.EMPTY
         val category = notif.category.orEmpty()
         val isCallCategory = category.equals(Notification.CATEGORY_CALL, ignoreCase = true)
         val hasFullScreenIntent = notif.fullScreenIntent != null
-        val extractedActions = extractIslandAlertActions(notif)
-        val hasIncomingCallAction = extractedActions.any { it.isPositive && it.isDestructive.not() } &&
+        val answerIntent = getExtraPendingIntent(extras, Notification.EXTRA_ANSWER_INTENT)
+        val declineIntent = getExtraPendingIntent(extras, Notification.EXTRA_DECLINE_INTENT)
+        val hangUpIntent = getExtraPendingIntent(extras, Notification.EXTRA_HANG_UP_INTENT)
+        val showChronometer = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
+        val callTypeKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            Notification.EXTRA_CALL_TYPE
+        } else {
+            "android.callType"
+        }
+        val callType = extras.getInt(callTypeKey, 0)
+        val callTypeIncoming = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            Notification.CallStyle.CALL_TYPE_INCOMING
+        } else {
+            1
+        }
+        val callTypeOngoing = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            Notification.CallStyle.CALL_TYPE_ONGOING
+        } else {
+            2
+        }
+        val callTypeScreening = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            Notification.CallStyle.CALL_TYPE_SCREENING
+        } else {
+            3
+        }
+        val currentAudioMode = try {
+            val mgr = audioManager ?: (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+            mgr?.mode ?: AudioManager.MODE_NORMAL
+        } catch (_: Throwable) {
+            AudioManager.MODE_NORMAL
+        }
+
+        val extractedActions = extractIslandAlertActions(
+            notif = notif,
+            answerIntent = answerIntent,
+            declineIntent = declineIntent,
+            hangUpIntent = hangUpIntent,
+            synthesizeCallActions = (callType == callTypeIncoming || answerIntent != null)
+        )
+        val hasIncomingCallAction = extractedActions.any { it.isPositive && !it.isDestructive } &&
             extractedActions.any { it.isDestructive }
-        val isIncomingCall = isCallCategory && (hasFullScreenIntent || hasIncomingCallAction)
+        val isIncomingCall = when {
+            callType == callTypeOngoing || callType == callTypeScreening -> false
+            hangUpIntent != null && answerIntent == null -> false
+            showChronometer && callType != callTypeIncoming && answerIntent == null -> false
+            callType == callTypeIncoming -> true
+            answerIntent != null && declineIntent != null -> true
+            isCallCategory && !showChronometer &&
+                (hasIncomingCallAction || (hasFullScreenIntent && currentAudioMode == AudioManager.MODE_RINGTONE)) -> true
+            else -> false
+        }
+        val isRingingAlarm = !isIncomingCall &&
+            category.equals(Notification.CATEGORY_ALARM, ignoreCase = true) &&
+            (hasFullScreenIntent || (flags and Notification.FLAG_INSISTENT) != 0)
+
+        // Dismiss previously pinned incoming call or ringing alarm immediately on in-place transition.
+        if (!isIncomingCall && activeIncomingCallKeys.remove(sbn.key)) {
+            notifyIslandDismiss(sbn.key)
+        }
+        if (!isRingingAlarm && activeRingingAlarmKeys.remove(sbn.key)) {
+            notifyIslandDismiss(sbn.key)
+        }
+
+        // Suppress incoming call pop-ups when InCallUI or the call app in active call mode is foregrounded.
+        val fgPkg = OverlayRenderBus.foregroundAppPackage
+        val inCallAudio = currentAudioMode == AudioManager.MODE_IN_CALL ||
+            currentAudioMode == AudioManager.MODE_IN_COMMUNICATION
+        if (isIncomingCall && (
+                OverlayRenderBus.inCallScreenActive ||
+                    isDedicatedInCallUiPackage(fgPkg) ||
+                    (!fgPkg.isNullOrBlank() && fgPkg.equals(pkg, ignoreCase = true) && inCallAudio)
+                )
+        ) {
+            if (activeIncomingCallKeys.remove(sbn.key)) {
+                notifyIslandDismiss(sbn.key)
+            }
+            return
+        }
 
         // Skip persistent ongoing/background notifications (media, timers, downloads, foreground services)
-        // in Phase 1 Hybrid mode — those stay on StatusCraft's One UI Left Live Pill.
-        if (!isIncomingCall) {
+        // except incoming calls and ringing alarms.
+        if (!isIncomingCall && !isRingingAlarm) {
             if (sbn.isOngoing ||
                 (flags and Notification.FLAG_ONGOING_EVENT) != 0 ||
                 (flags and Notification.FLAG_NO_CLEAR) != 0 ||
@@ -1351,19 +1489,20 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             ) {
                 return
             }
-            val extrasCheck = notif.extras
-            if (extrasCheck != null) {
-                val hasMediaToken = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    extrasCheck.getParcelable(Notification.EXTRA_MEDIA_SESSION, MediaSession.Token::class.java) != null
-                } else {
-                    @Suppress("DEPRECATION")
-                    extrasCheck.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION) != null
-                }
-                if (hasMediaToken) return
-                val progMax = extrasCheck.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
-                val progIndet = extrasCheck.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
-                if (progMax > 0 || progIndet) return
+            val hasMediaToken = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable(Notification.EXTRA_MEDIA_SESSION, MediaSession.Token::class.java) != null
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION) != null
             }
+            if (hasMediaToken) return
+            val progMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+            val progIndet = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+            if (progMax > 0 || progIndet) return
+
+            // Respect bubble suppression & group alert summary suppression.
+            if (notif.bubbleMetadata?.isNotificationSuppressed == true) return
+            if (sbn.isGroup && notif.groupAlertBehavior == Notification.GROUP_ALERT_SUMMARY) return
         }
 
         // Respect system Do Not Disturb & Notification Channel importance via RankingMap
@@ -1372,13 +1511,8 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         } catch (_: Throwable) {
             INTERRUPTION_FILTER_ALL
         }
-        if (filter == INTERRUPTION_FILTER_NONE && !isIncomingCall) return
-        if (filter == INTERRUPTION_FILTER_ALARMS &&
-            !category.equals(Notification.CATEGORY_ALARM, ignoreCase = true) &&
-            !isIncomingCall
-        ) {
-            return
-        }
+        if (filter == INTERRUPTION_FILTER_NONE) return
+        if (filter == INTERRUPTION_FILTER_ALARMS && !isRingingAlarm) return
 
         val ranking = NotificationListenerService.Ranking()
         val hasRanking = try {
@@ -1386,28 +1520,46 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         } catch (_: Throwable) {
             false
         }
-        if (hasRanking && !isIncomingCall) {
-            if (ranking.isAmbient) return
-            if (ranking.importance in 0 until android.app.NotificationManager.IMPORTANCE_DEFAULT) return
-            if (filter == INTERRUPTION_FILTER_PRIORITY && !ranking.matchesInterruptionFilter()) return
-        } else if (!isIncomingCall) {
+        if (hasRanking) {
+            if (ranking.isSuspended) return
+            if ((ranking.suppressedVisualEffects and NotificationManager.Policy.SUPPRESSED_EFFECT_PEEK) != 0) return
+            if (filter == INTERRUPTION_FILTER_PRIORITY && !ranking.matchesInterruptionFilter() && !isRingingAlarm) return
+            if (!isIncomingCall && !isRingingAlarm) {
+                if (ranking.isAmbient) return
+                if (ranking.importance < NotificationManager.IMPORTANCE_HIGH) return
+                val lastAudible = ranking.lastAudiblyAlertedMillis
+                val prevAudible = lastAlertedNotifState[sbn.key]
+                if ((flags and Notification.FLAG_ONLY_ALERT_ONCE) != 0 &&
+                    prevAudible != null &&
+                    (lastAudible <= 0L || lastAudible <= prevAudible)
+                ) {
+                    return
+                }
+                if (lastAudible > 0L && prevAudible != null && lastAudible == prevAudible) {
+                    return
+                }
+                if (lastAudible > 0L && (System.currentTimeMillis() - lastAudible) > 8_000L) {
+                    return
+                }
+            }
+        } else if (!isIncomingCall && !isRingingAlarm) {
             @Suppress("DEPRECATION")
-            if (notif.priority < Notification.PRIORITY_DEFAULT) return
+            if (notif.priority < Notification.PRIORITY_HIGH) return
         }
 
         // Extract clean title, body, subText, and sender avatar
-        val extras = notif.extras ?: Bundle.EMPTY
         val appName = resolveAppLabel(pkg).ifBlank {
             pkg.substringAfterLast('.').replaceFirstChar { it.uppercaseChar() }
         }
-        var title = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
+        val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
+        var title = conversationTitle
         if (title.isEmpty()) {
             title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         }
         if (title.isEmpty()) {
             title = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.trim().orEmpty()
         }
-        var body = extractLatestMessagingBody(extras).ifBlank {
+        var body = extractLatestMessagingBody(extras, title).ifBlank {
             extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         }
         if (body.isEmpty()) {
@@ -1422,7 +1574,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
 
         // Dedupe rapid duplicate posts of identical content (e.g. silent badge updates)
         val nowElapsed = SystemClock.elapsedRealtime()
-        val fingerprint = "$title|$body|$isIncomingCall"
+        val fingerprint = "$title|$body|$isIncomingCall|$isRingingAlarm"
         val prev = recentIslandAlertFingerprints[sbn.key]
         if (prev != null && prev.first == fingerprint && (nowElapsed - prev.second) in 0L..3500L) {
             return
@@ -1433,9 +1585,30 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             recentIslandAlertFingerprints.entries.removeIf { it.value.second < cutoff }
         }
 
+        if (isIncomingCall) {
+            activeIncomingCallKeys.add(sbn.key)
+        }
+        if (isRingingAlarm) {
+            activeRingingAlarmKeys.add(sbn.key)
+        }
+        lastAlertedNotifState[sbn.key] = if (hasRanking && ranking.lastAudiblyAlertedMillis > 0L) {
+            ranking.lastAudiblyAlertedMillis
+        } else {
+            sbn.postTime
+        }
+        if (lastAlertedNotifState.size > 64) {
+            val iter = lastAlertedNotifState.entries.iterator()
+            var toDrop = lastAlertedNotifState.size - 48
+            while (iter.hasNext() && toDrop > 0) {
+                iter.next()
+                iter.remove()
+                toDrop--
+            }
+        }
+
         val appBmp = resolveAppLauncherBitmap(pkg)
         val smallBmp = extractSmallIconBitmap(sbn)
-        val avatarBmp = extractNotificationAvatarBitmap(notif)
+        val avatarBmp = extractNotificationAvatarBitmap(pkg, notif)
         val accent = resolveAppAccentColor(pkg, notif, appBmp)
         val quickReplyAction = extractIslandQuickReply(notif, title)
 
@@ -1455,10 +1628,38 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             quickReply = quickReplyAction,
             contentIntent = notif.contentIntent,
             postedElapsedMs = nowElapsed,
-            isTestDemo = false
+            isTestDemo = false,
+            isRingingAlarm = isRingingAlarm,
+            autoCancel = (flags and Notification.FLAG_AUTO_CANCEL) != 0
         )
         mainHandler.post {
             notifyIslandAlert(event)
+        }
+    }
+
+    private fun getExtraPendingIntent(extras: Bundle, key: String): PendingIntent? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable(key, PendingIntent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelable(key)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun getExtraPerson(extras: Bundle, key: String): Person? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelable(key, Person::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelable(key)
+            }
+        } catch (_: Throwable) {
+            null
         }
     }
 
@@ -1485,17 +1686,24 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         return null
     }
 
-    private fun extractLatestMessagingBody(extras: Bundle): String {
+    private fun extractLatestMessagingBody(extras: Bundle, conversationTitle: String = ""): String {
         return try {
-            @Suppress("DEPRECATION")
-            val rawMsgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return ""
+            val rawMsgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                extras.getParcelableArray(Notification.EXTRA_MESSAGES, android.os.Parcelable::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            } ?: return ""
             if (rawMsgs.isEmpty()) return ""
             val last = rawMsgs.lastOrNull() as? Bundle ?: return ""
             val text = last.getCharSequence("text")?.toString()?.trim().orEmpty()
-            val sender = last.getCharSequence("sender")?.toString()?.trim().orEmpty()
+            val personSender = getExtraPerson(last, "sender_person")?.name?.toString()?.trim().orEmpty()
+            val sender = personSender.ifBlank {
+                last.getCharSequence("sender")?.toString()?.trim().orEmpty()
+            }
             when {
                 text.isEmpty() -> ""
-                sender.isNotEmpty() -> "$sender: $text"
+                sender.isNotEmpty() && !sender.equals(conversationTitle, ignoreCase = true) -> "$sender: $text"
                 else -> text
             }
         } catch (_: Throwable) {
@@ -1503,35 +1711,103 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         }
     }
 
-    private fun extractNotificationAvatarBitmap(notif: Notification): Bitmap? {
+    private fun loadIconDrawableSafely(icon: Icon?, fallbackPkg: String): Drawable? {
+        if (icon == null) return null
+        if (icon.type == Icon.TYPE_RESOURCE) {
+            val resPkg = icon.resPackage?.takeIf { it.isNotBlank() }
+            if (resPkg != null) {
+                try {
+                    val d = icon.loadDrawable(getCachedPackageContext(resPkg))
+                    if (d != null) return d
+                } catch (_: Throwable) {
+                }
+            }
+            if (fallbackPkg.isNotBlank()) {
+                try {
+                    val d = icon.loadDrawable(getCachedPackageContext(fallbackPkg))
+                    if (d != null) return d
+                } catch (_: Throwable) {
+                }
+            }
+        }
         return try {
-            val largeIcon: Icon? = notif.getLargeIcon()
-            val drawable = largeIcon?.loadDrawable(this) ?: return null
+            icon.loadDrawable(this)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun extractNotificationAvatarBitmap(pkg: String, notif: Notification): Bitmap? {
+        return try {
+            val extras = notif.extras ?: Bundle.EMPTY
+            val msgSenderIcon = try {
+                val rawMsgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    extras.getParcelableArray(Notification.EXTRA_MESSAGES, android.os.Parcelable::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+                }
+                val last = rawMsgs?.lastOrNull() as? Bundle
+                if (last != null) getExtraPerson(last, "sender_person")?.icon else null
+            } catch (_: Throwable) {
+                null
+            }
+            val callPersonIcon = getExtraPerson(extras, Notification.EXTRA_CALL_PERSON)?.icon
+            val firstPeopleIcon = try {
+                val people = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    extras.getParcelableArrayList(Notification.EXTRA_PEOPLE_LIST, Person::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    extras.getParcelableArrayList<Person>(Notification.EXTRA_PEOPLE_LIST)
+                }
+                people?.firstOrNull { it?.icon != null }?.icon
+            } catch (_: Throwable) {
+                null
+            }
+            val icon = msgSenderIcon ?: callPersonIcon ?: notif.getLargeIcon() ?: firstPeopleIcon ?: return null
+            val drawable = loadIconDrawableSafely(icon, pkg) ?: return null
             drawDrawableToSoftwareBitmap(drawable, 96, 96)
         } catch (_: Throwable) {
             null
         }
     }
 
-    private fun extractIslandAlertActions(notif: Notification): List<IslandAlertAction> {
-        val rawActions = notif.actions ?: return emptyList()
+    private fun extractIslandAlertActions(
+        notif: Notification,
+        answerIntent: PendingIntent? = null,
+        declineIntent: PendingIntent? = null,
+        hangUpIntent: PendingIntent? = null,
+        synthesizeCallActions: Boolean = false
+    ): List<IslandAlertAction> {
         val result = mutableListOf<IslandAlertAction>()
+        val rawActions = notif.actions.orEmpty()
         for (act in rawActions) {
             if (result.size >= 3) break
             val label = act?.title?.toString()?.trim().orEmpty()
             val pi = act?.actionIntent ?: continue
             if (label.isEmpty()) continue
-            // Phase 1 skips RemoteInput-only free-text reply actions (Phase 2 adds inline keyboard typing).
             val remoteInputs = act.remoteInputs
             if (remoteInputs != null && remoteInputs.any { it.allowFreeFormInput }) {
                 continue
             }
-            val low = label.lowercase()
-            val isPositive = low.contains("answer") || low.contains("accept") ||
-                low.contains("pickup") || low.contains("pick up") || low.contains("join")
-            val isDestructive = low.contains("decline") || low.contains("reject") ||
+            val sem = act.semanticAction
+            val low = label.lowercase(Locale.getDefault())
+            val isPositive = (answerIntent != null && pi == answerIntent) ||
+                sem == Notification.Action.SEMANTIC_ACTION_CALL ||
+                sem == Notification.Action.SEMANTIC_ACTION_MARK_AS_READ ||
+                sem == Notification.Action.SEMANTIC_ACTION_THUMBS_UP ||
+                low.contains("answer") || low.contains("accept") ||
+                low.contains("pickup") || low.contains("pick up") || low.contains("join") ||
+                low.contains("responder") || low.contains("contestar") || low.contains("répondre") ||
+                low.contains("annehmen") || low.contains("atender") || low.contains("snooze")
+            val isDestructive = (declineIntent != null && pi == declineIntent) ||
+                (hangUpIntent != null && pi == hangUpIntent) ||
+                sem == Notification.Action.SEMANTIC_ACTION_DELETE ||
+                sem == Notification.Action.SEMANTIC_ACTION_ARCHIVE ||
+                low.contains("decline") || low.contains("reject") ||
                 low.contains("hang up") || low.contains("end call") || low.contains("delete") ||
-                low.contains("block")
+                low.contains("block") || low.contains("rechazar") || low.contains("refuser") ||
+                low.contains("ablehnen") || low.contains("recusar")
             result.add(
                 IslandAlertAction(
                     title = label,
@@ -1541,7 +1817,28 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 )
             )
         }
-        return result
+        if (synthesizeCallActions) {
+            if (answerIntent != null && result.none { it.isPositive && !it.isDestructive }) {
+                result.add(
+                    0,
+                    IslandAlertAction(
+                        title = "Answer",
+                        intent = answerIntent,
+                        isPositive = true
+                    )
+                )
+            }
+            if (declineIntent != null && result.none { it.isDestructive }) {
+                result.add(
+                    IslandAlertAction(
+                        title = "Decline",
+                        intent = declineIntent,
+                        isDestructive = true
+                    )
+                )
+            }
+        }
+        return result.take(3)
     }
 
     private fun scheduleRefresh(delayMs: Long) {
@@ -6748,6 +7045,12 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         }
         val items = mutableListOf<LiveNotificationIcon>()
         var totalUnique = 0
+        val iconRanking = NotificationListenerService.Ranking()
+        val liveRankingMap = try {
+            currentRanking
+        } catch (_: Throwable) {
+            null
+        }
 
         for (sbn in sbns) {
             val pkg = sbn.packageName ?: continue
@@ -6757,6 +7060,16 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             if (isScreenRecordingNotification(sbn)) continue
             val notif = sbn.notification ?: continue
             if ((notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) continue
+            if (liveRankingMap != null && try {
+                    liveRankingMap.getRanking(sbn.key, iconRanking)
+                } catch (_: Throwable) {
+                    false
+                }
+            ) {
+                if (iconRanking.isAmbient || iconRanking.isSuspended) continue
+                if (iconRanking.importance in 0..NotificationManager.IMPORTANCE_MIN) continue
+                if ((iconRanking.suppressedVisualEffects and NotificationManager.Policy.SUPPRESSED_EFFECT_STATUS_BAR) != 0) continue
+            }
             if (!seenPackages.add(pkg)) continue
             totalUnique += 1
             if (items.size < MAX_ICONS) {

@@ -22,6 +22,7 @@ import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -1486,11 +1487,26 @@ internal class FloatingLivePillCardView(
             .start()
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+            onDismissRequested(false)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (swipeDismissInFlight) {
             return true
         }
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            onDismissRequested(true)
+            return true
+        }
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN &&
+            width > 0 && height > 0 &&
+            (ev.x < 0f || ev.y < 0f || ev.x > width || ev.y > height)
+        ) {
             onDismissRequested(true)
             return true
         }
@@ -1982,7 +1998,9 @@ internal class FloatingGlassOverlayDialog(
     private var cardWidthPx: Int,
     private var topMarginPx: Int,
     private val onOutsideTouch: () -> Unit,
-    private val allowNoLimits: Boolean = false
+    private val allowNoLimits: Boolean = false,
+    private val dismissOnOutsideModal: Boolean = false,
+    private val onBackPressed: (() -> Boolean)? = null
 ) : Dialog(ContextThemeWrapper(serviceContext, android.R.style.Theme_Translucent_NoTitleBar)) {
 
     private var activeSurfaceDrawable: Drawable? = null
@@ -2030,14 +2048,34 @@ internal class FloatingGlassOverlayDialog(
         if (focusableForInput == focusable) return
         focusableForInput = focusable
         window?.let { win ->
+            if (dismissOnOutsideModal) {
+                win.clearFlags(
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                )
+                win.addFlags(
+                    WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
+                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                )
+                win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
+                return
+            }
             if (focusable) {
                 win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                win.addFlags(
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                )
                 win.setSoftInputMode(
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
                         WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
                 )
             } else {
-                win.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                win.addFlags(
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                )
+                win.clearFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
                 win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
             }
         }
@@ -2068,10 +2106,24 @@ internal class FloatingGlassOverlayDialog(
         )
         win.setDimAmount(0f)
         win.setWindowAnimations(0)
-        var baseFlags = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        if (!focusableForInput) {
-            baseFlags = baseFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        var baseFlags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        if (dismissOnOutsideModal) {
+            win.clearFlags(
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            )
+            baseFlags = baseFlags or
+                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        } else {
+            baseFlags = baseFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            if (focusableForInput) {
+                win.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                baseFlags = baseFlags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            } else {
+                win.clearFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
+                baseFlags = baseFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            }
         }
         if (allowNoLimits) {
             baseFlags = baseFlags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
@@ -2126,10 +2178,28 @@ internal class FloatingGlassOverlayDialog(
         window?.let { applyBlurSurface(it) }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+            if (onBackPressed?.invoke() == true) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
             onOutsideTouch()
             return true
+        }
+        if (dismissOnOutsideModal && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            val decor = window?.decorView
+            if (decor != null && decor.width > 0 && decor.height > 0 &&
+                (ev.x < 0f || ev.y < 0f || ev.x > decor.width || ev.y > decor.height)
+            ) {
+                onOutsideTouch()
+                return true
+            }
         }
         return super.dispatchTouchEvent(ev)
     }

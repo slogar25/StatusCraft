@@ -14,6 +14,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.text.InputType
 import android.text.TextUtils
 import android.transition.ChangeBounds
 import android.transition.Fade
@@ -22,7 +23,9 @@ import android.transition.TransitionSet
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -34,6 +37,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import dev.statuscraft.oneui9.model.DynamicIslandConfig
 import kotlin.math.abs
 
@@ -54,10 +58,12 @@ internal class DynamicIslandAlertView(
     private val onSwipeDismissRequested: (IslandAlertEvent) -> Unit,
     private val onOpenAlertRequested: (IslandAlertEvent) -> Unit,
     private val onActionClicked: (IslandAlertEvent, IslandAlertAction) -> Unit,
-    private val onQuickReplySent: (IslandAlertEvent, String) -> Unit,
+    private val onQuickReplySent: (IslandAlertEvent, String) -> Boolean,
     private val onFocusModeChanged: (Boolean) -> Unit,
     private val onExpandedByUser: () -> Unit,
-    private val onAdvanceQueuedAlert: () -> Unit = {}
+    private val onAdvanceQueuedAlert: () -> Unit = {},
+    private val onInteractionStateChanged: (Boolean) -> Unit = {},
+    private val onExpansionChanged: (Boolean) -> Unit = {}
 ) : FrameLayout(context), BlurHostableOverlayView {
 
     private val islandCapsule: LinearLayout
@@ -94,9 +100,12 @@ internal class DynamicIslandAlertView(
     private val dragHandle: View
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat().coerceAtLeast(12f)
+    private val minFlingVelocityPx = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat().coerceAtLeast(450f)
     private var downRawX = 0f
     private var downRawY = 0f
     private var isDragging = false
+    private var pointerDownActive = false
+    private var velocityTracker: VelocityTracker? = null
     private var dragAxis = 0 // 0 = undecided, 1 = horizontal, 2 = vertical
     private var expandedByUser = false
     private var replyModeActive = false
@@ -125,7 +134,20 @@ internal class DynamicIslandAlertView(
         animationTargetView?.animate()?.setListener(null)?.cancel()
     }
 
+    private fun recycleVelocityTracker() {
+        try {
+            velocityTracker?.recycle()
+        } catch (_: Throwable) {
+        }
+        velocityTracker = null
+    }
+
     override fun onDetachedFromWindow() {
+        recycleVelocityTracker()
+        if (pointerDownActive) {
+            pointerDownActive = false
+            onInteractionStateChanged(false)
+        }
         cancelAllAnimations()
         super.onDetachedFromWindow()
     }
@@ -493,17 +515,34 @@ internal class DynamicIslandAlertView(
             setTextColor(Color.WHITE)
             setHintTextColor(Color.argb(140, 226, 232, 240))
             typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-            isSingleLine = true
+            isSingleLine = false
+            maxLines = 3
+            minHeight = dp(36)
+            setHorizontallyScrolling(false)
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE
             imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setRawInputType(
+                InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                    InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+            )
             setPadding(dp(12), dp(7), dp(12), dp(7))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dpF(99f)
+                cornerRadius = dpF(18f)
                 setColor(Color.argb(38, 255, 255, 255))
                 setStroke(dp(1), Color.argb(56, 255, 255, 255))
             }
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+            setOnEditorActionListener { _, actionId, event ->
+                val isEnterDown = event?.keyCode == KeyEvent.KEYCODE_ENTER &&
+                    event.action == KeyEvent.ACTION_DOWN
+                if (actionId == EditorInfo.IME_ACTION_SEND ||
+                    actionId == EditorInfo.IME_ACTION_DONE ||
+                    isEnterDown
+                ) {
                     submitQuickReply()
                     true
                 } else {
@@ -513,7 +552,7 @@ internal class DynamicIslandAlertView(
         }
         replyBarContainer.addView(
             replyEditText,
-            LinearLayout.LayoutParams(0, dp(36), 1f).apply {
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = dp(7)
                 marginEnd = dp(7)
             }
@@ -623,7 +662,8 @@ internal class DynamicIslandAlertView(
     fun setQueuedCount(count: Int) {
         currentQueuedCount = count.coerceAtLeast(0)
         val alert = currentAlert ?: return
-        val isCompact = !alert.isSystemEvent && currentConfig.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall
+        val isUrgentPinned = alert.isIncomingCall || alert.isRingingAlarm
+        val isCompact = !alert.isSystemEvent && currentConfig.alertLayout == "compact_brief" && !expandedByUser && !isUrgentPinned
         updateQueueBadges(alert, isCompact)
     }
 
@@ -631,9 +671,15 @@ internal class DynamicIslandAlertView(
 
     fun isIncomingCallActive(): Boolean = currentAlert?.isIncomingCall == true
 
+    fun isRingingAlarmActive(): Boolean = currentAlert?.isRingingAlarm == true
+
     fun isSystemEventActive(): Boolean = currentAlert?.isSystemEvent == true
 
     fun isReplyModeActive(): Boolean = replyModeActive
+
+    fun isExpandedByUser(): Boolean = expandedByUser
+
+    fun isUserInteracting(): Boolean = isDragging || pointerDownActive
 
     fun releaseFocusIfNeeded() {
         closeQuickReplyBar(restoreActions = false)
@@ -692,6 +738,7 @@ internal class DynamicIslandAlertView(
             expandedByUser = true
             applyVisualStyle(alert, currentConfig)
             applyContent(alert, currentConfig, currentRedacted)
+            onExpansionChanged(true)
         }
         replyModeActive = true
         actionsRow.visibility = View.GONE
@@ -744,8 +791,16 @@ internal class DynamicIslandAlertView(
         val alert = currentAlert ?: return
         val text = replyEditText.text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) return
-        closeQuickReplyBar(restoreActions = false)
-        onQuickReplySent(alert, text)
+        val sent = onQuickReplySent(alert, text)
+        if (sent) {
+            closeQuickReplyBar(restoreActions = false)
+        } else {
+            Toast.makeText(
+                context,
+                "Couldn't send reply — notification expired",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     private fun expandToDetailedView() {
@@ -757,13 +812,15 @@ internal class DynamicIslandAlertView(
             applyVisualStyle(alert, currentConfig)
             applyContent(alert, currentConfig, currentRedacted)
             expandChevronView.animate().rotation(180f).setDuration(220L).start()
+            onExpansionChanged(true)
             onExpandedByUser()
         }
     }
 
     private fun collapseToCompactView() {
         val alert = currentAlert ?: return
-        if (expandedByUser && !alert.isIncomingCall) {
+        val isUrgentPinned = alert.isIncomingCall || alert.isRingingAlarm
+        if (expandedByUser && !isUrgentPinned) {
             if (replyModeActive) {
                 closeQuickReplyBar(restoreActions = false)
             }
@@ -772,11 +829,13 @@ internal class DynamicIslandAlertView(
             applyVisualStyle(alert, currentConfig)
             applyContent(alert, currentConfig, currentRedacted)
             expandChevronView.animate().rotation(0f).setDuration(190L).start()
+            onExpansionChanged(false)
         }
     }
 
     private fun applyVisualStyle(alert: IslandAlertEvent, cfg: DynamicIslandConfig) {
-        val isCompact = alert.isSystemEvent || (cfg.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall)
+        val isUrgentPinned = alert.isIncomingCall || alert.isRingingAlarm
+        val isCompact = alert.isSystemEvent || (cfg.alertLayout == "compact_brief" && !expandedByUser && !isUrgentPinned)
         val isM3Expressive = cfg.visualStyle == "m3_expressive"
         val m3Palette = if (isM3Expressive) MaterialExpressivePalette.resolve(context) else null
         val cornerDp = when {
@@ -1018,7 +1077,8 @@ internal class DynamicIslandAlertView(
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f * textBoost)
         bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f * textBoost)
 
-        val isCompact = cfg.alertLayout == "compact_brief" && !expandedByUser && !alert.isIncomingCall
+        val isUrgentPinned = alert.isIncomingCall || alert.isRingingAlarm
+        val isCompact = cfg.alertLayout == "compact_brief" && !expandedByUser && !isUrgentPinned
 
         val avatarBase = if (isCompact) 32 else 42
         val avatarSize = (dp(avatarBase) * (1f + (heightScale - 1f) * 0.40f)).toInt().coerceIn(dp(28), dp(54))
@@ -1073,6 +1133,14 @@ internal class DynamicIslandAlertView(
                 cornerRadius = dpF(99f)
                 setColor(Color.argb(215, 34, 197, 94))
             }
+        } else if (alert.isRingingAlarm) {
+            statusChipView.text = "Alarm"
+            statusChipView.visibility = View.VISIBLE
+            statusChipView.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dpF(99f)
+                setColor(Color.argb(220, 245, 158, 11))
+            }
         } else {
             statusChipView.visibility = View.GONE
         }
@@ -1080,7 +1148,11 @@ internal class DynamicIslandAlertView(
 
         if (redactSensitiveContent) {
             titleView.text = alert.appName
-            bodyView.text = if (alert.isIncomingCall) "Incoming call" else "New notification"
+            bodyView.text = when {
+                alert.isIncomingCall -> "Incoming call"
+                alert.isRingingAlarm -> "Alarm"
+                else -> "New notification"
+            }
             bodyView.maxLines = 1
             bodyView.visibility = View.VISIBLE
         } else {
@@ -1099,19 +1171,19 @@ internal class DynamicIslandAlertView(
             }
         }
 
-        val canToggleExpand = !redactSensitiveContent && !alert.isIncomingCall &&
+        val canToggleExpand = !redactSensitiveContent && !isUrgentPinned &&
             (isCompact || expandedByUser || alert.body.length > 72 || ((alert.actions.isNotEmpty() || alert.quickReply != null) && isCompact))
         expandChevronView.visibility = if (canToggleExpand) View.VISIBLE else View.GONE
         expandChevronView.rotation = if (expandedByUser) 180f else 0f
 
         val canShowReplyPill = !redactSensitiveContent &&
-            !alert.isIncomingCall &&
+            !isUrgentPinned &&
             !isCompact &&
             cfg.enableInlineQuickReply &&
             alert.quickReply != null
         val maxOtherActions = if (canShowReplyPill) 2 else 3
         val showOtherActions = !redactSensitiveContent &&
-            (alert.isIncomingCall || (!isCompact && cfg.showActionButtons)) &&
+            (isUrgentPinned || (!isCompact && cfg.showActionButtons)) &&
             alert.actions.isNotEmpty()
         boundActions = if (showOtherActions) alert.actions.take(maxOtherActions) else emptyList()
 
@@ -1347,16 +1419,39 @@ internal class DynamicIslandAlertView(
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (replyModeActive &&
+            event.keyCode == KeyEvent.KEYCODE_BACK &&
+            event.action == KeyEvent.ACTION_UP &&
+            !event.isCanceled
+        ) {
+            closeQuickReplyBar(restoreActions = true)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
             if (replyModeActive) {
                 closeQuickReplyBar(restoreActions = true)
                 return true
             }
-            if (!isIncomingCallActive()) {
-                onCollapseRequested()
+            return false
+        }
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (!pointerDownActive) {
+                    pointerDownActive = true
+                    onInteractionStateChanged(true)
+                }
             }
-            return true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (pointerDownActive && !isDragging) {
+                    pointerDownActive = false
+                    onInteractionStateChanged(false)
+                }
+            }
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -1369,8 +1464,11 @@ internal class DynamicIslandAlertView(
                 downRawY = ev.rawY
                 isDragging = false
                 dragAxis = 0
+                recycleVelocityTracker()
+                velocityTracker = VelocityTracker.obtain()?.also { it.addMovement(ev) }
             }
             MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(ev)
                 val dx = ev.rawX - downRawX
                 val dy = ev.rawY - downRawY
                 if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
@@ -1379,21 +1477,28 @@ internal class DynamicIslandAlertView(
                     return true
                 }
             }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                recycleVelocityTracker()
+            }
         }
         return super.onInterceptTouchEvent(ev)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val target = animationTargetView ?: islandCapsule
+        val blockHorizontalDismiss = currentAlert?.let { it.isIncomingCall || it.isRingingAlarm } == true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downRawX = event.rawX
                 downRawY = event.rawY
                 isDragging = false
                 dragAxis = 0
+                recycleVelocityTracker()
+                velocityTracker = VelocityTracker.obtain()?.also { it.addMovement(event) }
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(event)
                 val dx = event.rawX - downRawX
                 val dy = event.rawY - downRawY
                 if (!isDragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
@@ -1402,9 +1507,14 @@ internal class DynamicIslandAlertView(
                 }
                 if (isDragging) {
                     if (dragAxis == 1) {
-                        target.translationX = dx
-                        val fade = (1f - (abs(dx) / dp(180).toFloat())).coerceIn(0.32f, 1f)
-                        target.alpha = fade
+                        if (blockHorizontalDismiss) {
+                            target.translationX = (dx * 0.22f).coerceIn(-dp(34).toFloat(), dp(34).toFloat())
+                            target.alpha = 1f
+                        } else {
+                            target.translationX = dx
+                            val fade = (1f - (abs(dx) / dp(180).toFloat())).coerceIn(0.32f, 1f)
+                            target.alpha = fade
+                        }
                     } else if (dragAxis == 2) {
                         val clampedY = if (dy < 0f) dy.coerceAtLeast(-dp(64).toFloat()) else (dy * 0.35f).coerceAtMost(dp(28).toFloat())
                         target.translationY = clampedY
@@ -1413,9 +1523,12 @@ internal class DynamicIslandAlertView(
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (isDragging) {
+                recycleVelocityTracker()
+                if (isDragging || pointerDownActive) {
                     isDragging = false
                     dragAxis = 0
+                    pointerDownActive = false
+                    onInteractionStateChanged(false)
                     target.animate()
                         .translationX(0f)
                         .translationY(0f)
@@ -1427,11 +1540,22 @@ internal class DynamicIslandAlertView(
                 }
             }
             MotionEvent.ACTION_UP -> {
+                velocityTracker?.addMovement(event)
+                velocityTracker?.computeCurrentVelocity(1000)
+                val vx = velocityTracker?.xVelocity ?: 0f
+                val vy = velocityTracker?.yVelocity ?: 0f
+                recycleVelocityTracker()
                 val dx = event.rawX - downRawX
                 val dy = event.rawY - downRawY
+                val wasPointerDown = pointerDownActive
+                pointerDownActive = false
                 if (isDragging) {
                     isDragging = false
-                    if (dragAxis == 1 && abs(dx) >= dp(54)) {
+                    val axis = dragAxis
+                    dragAxis = 0
+                    if (axis == 1 && !blockHorizontalDismiss &&
+                        (abs(dx) >= dp(54) || (abs(vx) >= minFlingVelocityPx && abs(dx) >= dp(20) && vx * dx > 0f))
+                    ) {
                         val alert = currentAlert
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         if (alert != null) {
@@ -1444,14 +1568,21 @@ internal class DynamicIslandAlertView(
                         }
                         return true
                     }
-                    if (dragAxis == 2 && dy <= -dp(24)) {
+                    val collapseDist = if (blockHorizontalDismiss) dp(36) else dp(24)
+                    val collapseMinFlingDist = if (blockHorizontalDismiss) dp(20) else dp(12)
+                    if (axis == 2 && (dy <= -collapseDist || (vy <= -minFlingVelocityPx && dy <= -collapseMinFlingDist))) {
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         onCollapseRequested()
                         return true
                     }
-                    if (dragAxis == 2 && dy >= dp(24)) {
+                    if (axis == 2 && !blockHorizontalDismiss &&
+                        (dy >= dp(24) || (vy >= minFlingVelocityPx && dy >= dp(12)))
+                    ) {
                         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         expandToDetailedView()
+                    }
+                    if (wasPointerDown) {
+                        onInteractionStateChanged(false)
                     }
                     target.animate()
                         .translationX(0f)
@@ -1461,6 +1592,9 @@ internal class DynamicIslandAlertView(
                         .setInterpolator(DecelerateInterpolator())
                         .start()
                     return true
+                }
+                if (wasPointerDown) {
+                    onInteractionStateChanged(false)
                 }
             }
         }

@@ -211,6 +211,10 @@ class ShellUserService(private val context: Context?) : Binder() {
             val tag = if (key == "display_battery_percentage") "PREV_BAT_PCT" else "PREV_AOSP_BAT_PCT"
             return 0 to "$tag:${res.second.trim()}"
         }
+        if (cleaned == "SC_READ_HEADS_UP") {
+            val res = execArgs(listOf("settings", "get", "global", "heads_up_notifications_enabled"))
+            return 0 to "PREV_HEADS_UP:${res.second.trim()}"
+        }
 
         val tokens = tokenizeSimple(cleaned) ?: return null
         if (tokens.isEmpty()) return null
@@ -239,6 +243,13 @@ class ShellUserService(private val context: Context?) : Binder() {
                     tokens
                 tokens.size == 5 && tokens[1] == "put" && tokens[2] == "system" && tokens[3] in ALLOWED_BATTERY_KEYS &&
                     (tokens[4] == "0" || tokens[4] == "1") ->
+                    tokens
+                tokens.size == 4 && tokens[1] == "get" && tokens[2] == "global" && tokens[3] == "heads_up_notifications_enabled" ->
+                    tokens
+                tokens.size == 5 && tokens[1] == "put" && tokens[2] == "global" && tokens[3] == "heads_up_notifications_enabled" &&
+                    (tokens[4] == "0" || tokens[4] == "1") ->
+                    tokens
+                tokens.size == 4 && tokens[1] == "delete" && tokens[2] == "global" && tokens[3] == "heads_up_notifications_enabled" ->
                     tokens
                 else -> null
             }

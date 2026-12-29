@@ -179,7 +179,8 @@ object PresetAutoSwitchEngine {
             ),
             dynamicIsland = target.dynamicIsland.copy(
                 offsetYDp = currentConfig.dynamicIsland.offsetYDp,
-                mutedPackages = currentConfig.dynamicIsland.mutedPackages
+                mutedPackages = currentConfig.dynamicIsland.mutedPackages,
+                suppressStockHeadsUp = currentConfig.dynamicIsland.suppressStockHeadsUp
             ),
             quickSettings = impQs.copy(
                 useCustomPosition = curQs.useCustomPosition,

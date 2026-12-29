@@ -809,7 +809,8 @@ data class DynamicIslandConfig(
     val showFlashlightEvent: Boolean = true,
     val enableCompactGestures: Boolean = true,
     val mediaSwipeSkipsTracks: Boolean = true,
-    val enableAlertQueue: Boolean = true
+    val enableAlertQueue: Boolean = true,
+    val suppressStockHeadsUp: Boolean = true
 )
 
 data class SetupHealthSnapshot(
@@ -1061,6 +1062,9 @@ data class StatusBarConfig(
 
     fun usesDynamicIslandLiveActivities(): Boolean =
         dynamicIsland.enabled && dynamicIsland.mode == "full_island"
+
+    fun shouldSuppressStockHeadsUp(notificationListenerConnected: Boolean = true): Boolean =
+        dynamicIsland.enabled && dynamicIsland.suppressStockHeadsUp && notificationListenerConnected
 
     fun shouldReplaceStockNotifications(): Boolean {
         if (dualStatusBar.hideAllNotificationIcons) return true
@@ -2630,6 +2634,7 @@ object ConfigStore {
             put("enableCompactGestures", di.enableCompactGestures)
             put("mediaSwipeSkipsTracks", di.mediaSwipeSkipsTracks)
             put("enableAlertQueue", di.enableAlertQueue)
+            put("suppressStockHeadsUp", di.suppressStockHeadsUp)
         })
 
         return root.toString(2)
@@ -3576,7 +3581,8 @@ object ConfigStore {
                     showFlashlightEvent = diObj?.optBoolean("showFlashlightEvent", true) ?: true,
                     enableCompactGestures = diObj?.optBoolean("enableCompactGestures", true) ?: true,
                     mediaSwipeSkipsTracks = diObj?.optBoolean("mediaSwipeSkipsTracks", true) ?: true,
-                    enableAlertQueue = diObj?.optBoolean("enableAlertQueue", true) ?: true
+                    enableAlertQueue = diObj?.optBoolean("enableAlertQueue", true) ?: true,
+                    suppressStockHeadsUp = diObj?.optBoolean("suppressStockHeadsUp", true) ?: true
                 )
             }
         )

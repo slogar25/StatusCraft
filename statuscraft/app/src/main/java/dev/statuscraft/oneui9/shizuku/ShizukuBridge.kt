@@ -483,6 +483,55 @@ class ShizukuBridge(context: Context) {
         }
     }
 
+    private fun getSavedHeadsUpPref(): Int =
+        prefs.getInt("saved_stock_heads_up_pref", -1)
+
+    private fun setSavedHeadsUpPref(value: Int) {
+        prefs.edit().putInt("saved_stock_heads_up_pref", value).apply()
+    }
+
+    private fun appendHeadsUpSuppressionShell(
+        sb: StringBuilder,
+        suppressStockHeadsUp: Boolean
+    ): Int {
+        val saved = getSavedHeadsUpPref()
+        return if (suppressStockHeadsUp) {
+            if (saved < 0) {
+                sb.append("SC_READ_HEADS_UP; ")
+                sb.append("settings put global heads_up_notifications_enabled 0 2>/dev/null || true; ")
+                1
+            } else {
+                sb.append("settings put global heads_up_notifications_enabled 0 2>/dev/null || true; ")
+                2
+            }
+        } else if (saved >= 0) {
+            sb.append("settings put global heads_up_notifications_enabled $saved 2>/dev/null || true; ")
+            3
+        } else {
+            0
+        }
+    }
+
+    private fun handleHeadsUpSuppressionResult(mode: Int, res: Result<String>) {
+        if (res.isFailure) return
+        val out = res.getOrNull().orEmpty()
+        when (mode) {
+            1 -> {
+                val line = out.lineSequence().firstOrNull { it.trim().startsWith("PREV_HEADS_UP:") }
+                val raw = line?.substringAfter("PREV_HEADS_UP:")?.trim().orEmpty()
+                val parsed = when (raw) {
+                    "0" -> 0
+                    "1" -> 1
+                    else -> 1
+                }
+                setSavedHeadsUpPref(parsed)
+            }
+            3 -> {
+                setSavedHeadsUpPref(-1)
+            }
+        }
+    }
+
     fun isShizukuAvailable(): Boolean = client.isShizukuAvailable()
 
     fun hasShizukuPermission(): Boolean = client.hasShizukuPermission()
@@ -534,6 +583,7 @@ class ShizukuBridge(context: Context) {
         replaceStockNotifications: Boolean = false,
         hideStockBatteryPercent: Boolean = false,
         includePixelBatteryKey: Boolean = false,
+        suppressStockHeadsUp: Boolean = false,
         onResult: (Result<String>) -> Unit
     ) {
         val safePkg = try {
@@ -550,11 +600,13 @@ class ShizukuBridge(context: Context) {
             if (replaceStockNotifications) add("notification-icons")
         }.joinToString(" ")
         var batModes = 0 to 0
+        var hunMode = 0
         val cmd = buildString {
             append("pm grant $safePkg android.permission.WRITE_SECURE_SETTINGS 2>/dev/null || true; ")
             append("pm grant $safePkg android.permission.READ_PHONE_STATE 2>/dev/null || true; ")
             append("appops set $safePkg SYSTEM_ALERT_WINDOW allow 2>/dev/null || true; ")
             batModes = appendBatteryPercentShell(this, hideStockBatteryPercent, includePixelBatteryKey)
+            hunMode = appendHeadsUpSuppressionShell(this, suppressStockHeadsUp)
             if (safeBlacklist.isNotBlank()) {
                 append("settings put secure icon_blacklist \"$safeBlacklist\"; ")
             } else {
@@ -567,6 +619,7 @@ class ShizukuBridge(context: Context) {
         }
         runShellAsync(cmd) { res ->
             handleBatteryPercentResult(batModes, res)
+            handleHeadsUpSuppressionResult(hunMode, res)
             onResult(res)
         }
     }
@@ -578,6 +631,7 @@ class ShizukuBridge(context: Context) {
         replaceStockNotifications: Boolean = false,
         hideStockBatteryPercent: Boolean = false,
         includePixelBatteryKey: Boolean = false,
+        suppressStockHeadsUp: Boolean = false,
         onResult: (Result<String>) -> Unit
     ) {
         val safePkg = try {
@@ -589,11 +643,13 @@ class ShizukuBridge(context: Context) {
         val safeBlacklist = sanitizeBlacklist(blacklist)
         val notifListenerSvc = "$safePkg/$safePkg.overlay.StatusCraftNotificationListener"
         var batModes = 0 to 0
+        var hunMode = 0
         val cmd = buildString {
             append("pm grant $safePkg android.permission.WRITE_SECURE_SETTINGS 2>/dev/null || true; ")
             append("pm grant $safePkg android.permission.READ_PHONE_STATE 2>/dev/null || true; ")
             append("appops set $safePkg SYSTEM_ALERT_WINDOW allow 2>/dev/null || true; ")
             batModes = appendBatteryPercentShell(this, hideStockBatteryPercent, includePixelBatteryKey)
+            hunMode = appendHeadsUpSuppressionShell(this, suppressStockHeadsUp)
             if (safeBlacklist.isNotBlank()) {
                 append("settings put secure icon_blacklist \"$safeBlacklist\"")
             } else {
@@ -611,18 +667,40 @@ class ShizukuBridge(context: Context) {
         }
         runShellAsync(cmd) { res ->
             handleBatteryPercentResult(batModes, res)
+            handleHeadsUpSuppressionResult(hunMode, res)
+            onResult(res)
+        }
+    }
+
+    fun syncStockHeadsUpSuppression(
+        suppressStockHeadsUp: Boolean,
+        onResult: (Result<String>) -> Unit = {}
+    ) {
+        var hunMode = 0
+        val cmd = buildString {
+            hunMode = appendHeadsUpSuppressionShell(this, suppressStockHeadsUp)
+        }.trim().trimEnd(';').trim()
+        if (cmd.isEmpty()) {
+            onResult(Result.success(""))
+            return
+        }
+        runShellAsync(cmd) { res ->
+            handleHeadsUpSuppressionResult(hunMode, res)
             onResult(res)
         }
     }
 
     fun restoreStockStatusBar(onResult: (Result<String>) -> Unit) {
         var batModes = 0 to 0
+        var hunMode = 0
         val cmd = buildString {
             batModes = appendBatteryPercentShell(this, hideStockBatteryPercent = false, includePixelKey = false)
+            hunMode = appendHeadsUpSuppressionShell(this, suppressStockHeadsUp = false)
             append("cmd statusbar send-disable-flag none; settings delete secure icon_blacklist")
         }
         runShellAsync(cmd) { res ->
             handleBatteryPercentResult(batModes, res)
+            handleHeadsUpSuppressionResult(hunMode, res)
             onResult(res)
         }
     }

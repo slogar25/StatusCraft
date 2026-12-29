@@ -173,6 +173,10 @@ object OverlayRenderBus {
     var flashlightActive: Boolean = false
         private set
 
+    @Volatile
+    var inCallScreenActive: Boolean = false
+        private set
+
     private val listeners = CopyOnWriteArraySet<(Boolean) -> Unit>()
     private val chargePhaseListeners = CopyOnWriteArraySet<() -> Unit>()
     private val livePillFrameListeners = CopyOnWriteArraySet<() -> Unit>()
@@ -340,6 +344,13 @@ object OverlayRenderBus {
     fun setFlashlightActive(active: Boolean) {
         if (flashlightActive == active) return
         flashlightActive = active
+        listeners.forEach { it(false) }
+    }
+
+    fun setInCallScreenActive(active: Boolean) {
+        if (inCallScreenActive == active) return
+        inCallScreenActive = active
+        protectedListeners.forEach { it() }
         listeners.forEach { it(false) }
     }
 
@@ -807,7 +818,10 @@ class StatusBarOverlayService : Service() {
         }
     }
     private val fallbackIslandAutoHideRunnable = Runnable {
-        if (fallbackIslandView?.isReplyModeActive() == true) return@Runnable
+        val v = fallbackIslandView ?: return@Runnable
+        if (v.isReplyModeActive() || v.isUserInteracting() || v.isIncomingCallActive() || v.isRingingAlarmActive()) {
+            return@Runnable
+        }
         advanceOrDismissFallbackDynamicIslandAlert(animated = true)
     }
     private val fallbackIslandLiveTickerRunnable: Runnable = object : Runnable {
@@ -851,6 +865,7 @@ class StatusBarOverlayService : Service() {
     private var yieldedToNativeNowBar: Boolean = false
     private var lastSentDisableSignature: String? = null
     private var lastSentShizukuFullSyncSignature: String? = null
+    private var lastSentHeadsUpSuppressed: Boolean? = null
     private var lastPixelDisableReassertMs: Long = 0L
     private var lastObservedFullscreenActive: Boolean = false
     private var yieldExitRunnable: Runnable? = null
@@ -1328,6 +1343,7 @@ class StatusBarOverlayService : Service() {
 
     private val notifHostListener: () -> Unit = {
         mainHandler.post {
+            syncShizukuHeadsUpSuppressionIfChanged()
             syncNativeNowBarYield(immediate = false)
             syncLeftLogoOverlay()
             syncLivePillTicker()
@@ -2305,8 +2321,11 @@ class StatusBarOverlayService : Service() {
         shizukuBridge = ShizukuBridge(this)
         syncNativeNowBarYield(immediate = true)
         lastSentShizukuFullSyncSignature = null
+        lastSentHeadsUpSuppressed = null
         if (config.autoHideStockIcons) {
             syncShizukuFullConfigIfChanged()
+        } else {
+            syncShizukuHeadsUpSuppressionIfChanged()
         }
         syncBackdropOverlay()
         syncOverlayHostVisibility()
@@ -3386,6 +3405,7 @@ class StatusBarOverlayService : Service() {
     }
 
     private fun buildShizukuFullSyncSignature(cfg: StatusBarConfig): String {
+        val suppressHun = cfg.shouldSuppressStockHeadsUp(StatusCraftNotificationListener.isConnected)
         return buildString {
             append("auto=").append(if (cfg.autoHideStockIcons) 1 else 0)
             append("|bl=").append(cfg.effectiveBlacklistString())
@@ -3393,6 +3413,20 @@ class StatusBarOverlayService : Service() {
             append("|notifs=").append(if (cfg.shouldReplaceStockNotifications()) 1 else 0)
             append("|batPct=").append(if (cfg.shouldHideStockBatteryPercentInQs()) 1 else 0)
             append("|px=").append(if (cfg.quickSettings.pixelCompat) 1 else 0)
+            append("|hun=").append(if (suppressHun) 1 else 0)
+        }
+    }
+
+    private fun syncShizukuHeadsUpSuppressionIfChanged() {
+        val bridge = shizukuBridge ?: return
+        if (!bridge.hasShizukuPermission()) return
+        val desired = config.shouldSuppressStockHeadsUp(StatusCraftNotificationListener.isConnected)
+        if (desired == lastSentHeadsUpSuppressed) return
+        lastSentHeadsUpSuppressed = desired
+        bridge.syncStockHeadsUpSuppression(desired) { res ->
+            if (res.isFailure) {
+                mainHandler.post { lastSentHeadsUpSuppressed = null }
+            }
         }
     }
 
@@ -3402,21 +3436,33 @@ class StatusBarOverlayService : Service() {
         val bridge = shizukuBridge ?: return false
         if (!bridge.hasShizukuPermission()) return false
         lastSentShizukuFullSyncSignature = signature
+        val suppressHun = config.shouldSuppressStockHeadsUp(StatusCraftNotificationListener.isConnected)
         if (config.autoHideStockIcons) {
             val hideClock = config.shouldHideStockClock() && !yieldedToNativeNowBar
             val hideNotifs = config.shouldReplaceStockNotifications() && !yieldedToNativeNowBar
             lastSentDisableSignature = "sys=1|clk=${if (hideClock) 1 else 0}|notifs=${if (hideNotifs) 1 else 0}"
+            lastSentHeadsUpSuppressed = suppressHun
             bridge.hideReplacedStockIcons(
                 packageName = packageName,
                 blacklist = config.effectiveBlacklistString(),
                 hideClock = hideClock,
                 replaceStockNotifications = hideNotifs,
                 hideStockBatteryPercent = config.shouldHideStockBatteryPercentInQs(),
-                includePixelBatteryKey = config.quickSettings.pixelCompat
+                includePixelBatteryKey = config.quickSettings.pixelCompat,
+                suppressStockHeadsUp = suppressHun
             ) { }
         } else {
             lastSentDisableSignature = null
+            lastSentHeadsUpSuppressed = false
             bridge.restoreStockStatusBar { }
+            if (suppressHun) {
+                lastSentHeadsUpSuppressed = true
+                bridge.syncStockHeadsUpSuppression(true) { res ->
+                    if (res.isFailure) {
+                        mainHandler.post { lastSentHeadsUpSuppressed = null }
+                    }
+                }
+            }
         }
         return true
     }
@@ -3900,6 +3946,11 @@ class StatusBarOverlayService : Service() {
                 onOutsideTouch = {
                     lastFallbackLiveCardOutsideDismissElapsedMs = SystemClock.elapsedRealtime()
                     dismissFallbackLiveActivityCard(animated = true)
+                },
+                dismissOnOutsideModal = true,
+                onBackPressed = {
+                    dismissFallbackLiveActivityCard(animated = true)
+                    true
                 }
             )
             dialog.show()
@@ -3919,7 +3970,7 @@ class StatusBarOverlayService : Service() {
                 cardW,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
                     WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
@@ -4527,11 +4578,12 @@ class StatusBarOverlayService : Service() {
         val bridgeToClose = shizukuBridge
         shizukuBridge = null
         if (bridgeToClose != null) {
-            if (!ConfigStore.isOverlayDesired(this) &&
-                config.autoHideStockIcons &&
-                bridgeToClose.hasShizukuPermission()
-            ) {
-                bridgeToClose.restoreStockStatusBar { bridgeToClose.release() }
+            if (!ConfigStore.isOverlayDesired(this) && bridgeToClose.hasShizukuPermission()) {
+                when {
+                    config.autoHideStockIcons -> bridgeToClose.restoreStockStatusBar { bridgeToClose.release() }
+                    lastSentHeadsUpSuppressed == true -> bridgeToClose.syncStockHeadsUpSuppression(false) { bridgeToClose.release() }
+                    else -> bridgeToClose.release()
+                }
             } else {
                 bridgeToClose.release()
             }
@@ -4714,10 +4766,87 @@ class StatusBarOverlayService : Service() {
         }
     }
 
-    private fun enqueueFallbackDynamicIslandAlert(alert: IslandAlertEvent) {
+    private fun computeFallbackIslandAlertWidthPx(
+        alert: IslandAlertEvent,
+        di: dev.statuscraft.oneui9.model.DynamicIslandConfig,
+        expanded: Boolean = false
+    ): Int {
+        val displayW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.bounds.width()
+        } else {
+            resources.displayMetrics.widthPixels
+        }
+        val isUrgentPinned = alert.isIncomingCall || alert.isRingingAlarm
+        val baseW = if (alert.isSystemEvent || (di.alertLayout == "compact_brief" && !expanded && !isUrgentPinned)) {
+            (displayW - dp(56)).coerceIn(dp(248), dp(352))
+        } else {
+            (displayW - dp(24)).coerceIn(dp(284), dp(404))
+        }
+        return (baseW * di.widthScale.coerceIn(0.80f, 1.50f)).toInt()
+            .coerceIn(dp(220), (displayW - dp(8)).coerceAtLeast(dp(240)))
+    }
+
+    private fun resolveFallbackDynamicIslandAnchorY(
+        di: dev.statuscraft.oneui9.model.DynamicIslandConfig
+    ): Int {
+        val displayW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            windowManager.currentWindowMetrics.bounds.width()
+        } else {
+            resources.displayMetrics.widthPixels
+        }
+        val cutoutTopPx = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val cutout = windowManager.currentWindowMetrics.windowInsets.displayCutout
+                cutout?.boundingRects?.firstOrNull { r ->
+                    r.top <= dp(24) && r.centerX() in (displayW * 0.30f).toInt()..(displayW * 0.70f).toInt()
+                }?.top ?: dp(6)
+            } else {
+                dp(6)
+            }
+        } catch (_: Throwable) {
+            dp(6)
+        }
+        return (cutoutTopPx + dp(di.offsetYDp)).coerceAtLeast(0)
+    }
+
+    private fun updateFallbackIslandAlertWindowWidth(
+        alert: IslandAlertEvent,
+        di: dev.statuscraft.oneui9.model.DynamicIslandConfig,
+        expanded: Boolean = false
+    ) {
+        val scaledW = computeFallbackIslandAlertWidthPx(alert, di, expanded = expanded)
+        val topAnchorY = resolveFallbackDynamicIslandAnchorY(di)
+        val dialog = fallbackIslandDialog
+        if (dialog != null) {
+            try {
+                dialog.updateWidth(scaledW, topAnchorY)
+                fallbackIslandParams = dialog.window?.attributes
+            } catch (_: Throwable) {
+            }
+            return
+        }
+        val view = fallbackIslandView ?: return
+        val lp = fallbackIslandParams ?: return
+        if (lp.width != scaledW || lp.y != topAnchorY) {
+            lp.width = scaledW
+            lp.y = topAnchorY
+            try {
+                windowManager.updateViewLayout(view, lp)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun enqueueFallbackDynamicIslandAlert(alert: IslandAlertEvent, toFront: Boolean = false) {
         val existingIdx = fallbackIslandAlertQueue.indexOfFirst { it.key == alert.key }
         if (existingIdx >= 0) {
-            fallbackIslandAlertQueue[existingIdx] = alert
+            fallbackIslandAlertQueue.removeAt(existingIdx)
+        }
+        if (toFront) {
+            while (fallbackIslandAlertQueue.size >= 6) {
+                fallbackIslandAlertQueue.removeLast()
+            }
+            fallbackIslandAlertQueue.addFirst(alert)
         } else {
             while (fallbackIslandAlertQueue.size >= 6) {
                 fallbackIslandAlertQueue.removeFirst()
@@ -4736,8 +4865,8 @@ class StatusBarOverlayService : Service() {
                 val redactContent = OverlayRenderBus.lockScreenActive && di.hideContentOnLockScreen &&
                     !next.isTestDemo && !next.isSystemEvent
                 fallbackIslandCurrent = next
-                existing.bindAlert(next, di, redactContent, resetExpansion = true)
-                existing.setQueuedCount(fallbackIslandAlertQueue.size)
+                updateFallbackIslandAlertWindowWidth(next, di, expanded = false)
+                existing.bindAlert(next, di, redactContent, resetExpansion = true, queuedCount = fallbackIslandAlertQueue.size)
                 existing.playUpdatePulseAnimation()
                 scheduleFallbackDynamicIslandAutoHide(next, di, extended = false)
                 return
@@ -4753,10 +4882,11 @@ class StatusBarOverlayService : Service() {
         di: dev.statuscraft.oneui9.model.DynamicIslandConfig,
         forceShow: Boolean
     ) {
+        val isUrgent = alert.isIncomingCall || alert.isRingingAlarm
         if (!forceShow) {
             if (!screenOn) return
-            if (OverlayRenderBus.lockScreenActive && di.hideOnLockScreen && !alert.isIncomingCall) return
-            if (di.hideInFullscreen && OverlayRenderBus.fullscreenActive && !alert.isIncomingCall) return
+            if (OverlayRenderBus.lockScreenActive && di.hideOnLockScreen && !isUrgent) return
+            if (di.hideInFullscreen && OverlayRenderBus.fullscreenActive && !isUrgent) return
             if (fallbackIslandView?.isIncomingCallActive() == true && !alert.isIncomingCall) return
         }
         detachFallbackLiveActivityCardImmediate()
@@ -4771,38 +4901,37 @@ class StatusBarOverlayService : Service() {
                 current.key == alert.key ||
                     (alert.isSystemEvent && current.isSystemEvent && alert.systemEventType == current.systemEventType)
                 )
-            // Never let a concurrent regular notification (e.g. Fast Pair or charging notification)
-            // immediately clobber an active hardware system event pill.
-            if (!forceShow && !alert.isIncomingCall && !sameSlot && current != null &&
-                current.isSystemEvent && !alert.isSystemEvent
-            ) {
-                enqueueFallbackDynamicIslandAlert(alert)
+            if (sameSlot) {
+                val keepState = existing.isReplyModeActive() || existing.isExpandedByUser()
+                fallbackIslandCurrent = alert
+                updateFallbackIslandAlertWindowWidth(alert, di, expanded = existing.isExpandedByUser())
+                existing.bindAlert(alert, di, redactContent, resetExpansion = !keepState, queuedCount = fallbackIslandAlertQueue.size)
+                if (!existing.isReplyModeActive()) {
+                    existing.playUpdatePulseAnimation()
+                }
+                if (!existing.isReplyModeActive() && !existing.isUserInteracting()) {
+                    scheduleFallbackDynamicIslandAutoHide(alert, di, extended = existing.isExpandedByUser())
+                }
                 return
             }
-            val shouldQueue = !forceShow &&
-                !alert.isIncomingCall &&
-                !sameSlot &&
-                di.enableAlertQueue &&
-                current != null &&
-                !current.isSystemEvent &&
-                !alert.isSystemEvent
-            if (shouldQueue) {
-                enqueueFallbackDynamicIslandAlert(alert)
-                return
-            }
-            if (!forceShow && current != null && !current.isSystemEvent && !current.isIncomingCall &&
-                alert.isSystemEvent && di.enableAlertQueue
-            ) {
-                if (fallbackIslandAlertQueue.none { it.key == current.key }) {
-                    while (fallbackIslandAlertQueue.size >= 6) {
-                        fallbackIslandAlertQueue.removeLast()
-                    }
-                    fallbackIslandAlertQueue.addFirst(current)
+            if (!forceShow && current != null) {
+                if (current.isSystemEvent && !alert.isSystemEvent && !isUrgent) {
+                    enqueueFallbackDynamicIslandAlert(alert, toFront = false)
+                    return
+                }
+                if ((existing.isReplyModeActive() || existing.isUserInteracting() || current.isRingingAlarm) &&
+                    !alert.isIncomingCall
+                ) {
+                    enqueueFallbackDynamicIslandAlert(alert, toFront = true)
+                    return
+                }
+                if (di.enableAlertQueue && !current.isIncomingCall && !current.isRingingAlarm) {
+                    enqueueFallbackDynamicIslandAlert(current, toFront = true)
                 }
             }
             fallbackIslandCurrent = alert
-            existing.bindAlert(alert, di, redactContent, resetExpansion = true)
-            existing.setQueuedCount(fallbackIslandAlertQueue.size)
+            updateFallbackIslandAlertWindowWidth(alert, di, expanded = false)
+            existing.bindAlert(alert, di, redactContent, resetExpansion = true, queuedCount = fallbackIslandAlertQueue.size)
             existing.playUpdatePulseAnimation()
             scheduleFallbackDynamicIslandAutoHide(alert, di, extended = false)
             return
@@ -4812,46 +4941,22 @@ class StatusBarOverlayService : Service() {
         fallbackIslandDismissing = false
         fallbackIslandCurrent = alert
 
-        val displayW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            windowManager.currentWindowMetrics.bounds.width()
-        } else {
-            resources.displayMetrics.widthPixels
-        }
-        val baseW = if (alert.isSystemEvent || (di.alertLayout == "compact_brief" && !alert.isIncomingCall)) {
-            (displayW - dp(56)).coerceIn(dp(248), dp(352))
-        } else {
-            (displayW - dp(24)).coerceIn(dp(284), dp(404))
-        }
-        val scaledW = (baseW * di.widthScale.coerceIn(0.80f, 1.50f)).toInt()
-            .coerceIn(dp(220), (displayW - dp(8)).coerceAtLeast(dp(240)))
-        val cutoutTopPx = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val cutout = windowManager.currentWindowMetrics.windowInsets.displayCutout
-                cutout?.boundingRects?.firstOrNull { r ->
-                    r.top <= dp(24) && r.centerX() in (displayW * 0.30f).toInt()..(displayW * 0.70f).toInt()
-                }?.top ?: dp(6)
-            } else {
-                dp(6)
-            }
-        } catch (_: Throwable) {
-            dp(6)
-        }
-        val topAnchorY = (cutoutTopPx + dp(di.offsetYDp)).coerceAtLeast(0)
+        val scaledW = computeFallbackIslandAlertWidthPx(alert, di, expanded = false)
+        val topAnchorY = resolveFallbackDynamicIslandAnchorY(di)
 
         val view = DynamicIslandAlertView(
             context = this,
             onCollapseRequested = {
-                fallbackIslandAlertQueue.clear()
-                dismissFallbackDynamicIslandAlert(animated = true)
+                advanceOrDismissFallbackDynamicIslandAlert(animated = true)
             },
             onSwipeDismissRequested = { dismissedAlert ->
                 if (di.swipeDismissCancelsNotification && !dismissedAlert.isSystemEvent) {
                     StatusCraftNotificationListener.dismissIslandAlertNotification(dismissedAlert.key)
                 }
-                if (di.enableAlertQueue && fallbackIslandAlertQueue.isNotEmpty()) {
+                if (fallbackIslandAlertQueue.isNotEmpty()) {
                     val next = fallbackIslandAlertQueue.removeFirst()
                     detachFallbackDynamicIslandAlertImmediate()
-                    showFallbackDynamicIslandAlert(next, di, forceShow = true)
+                    showFallbackDynamicIslandAlert(next, config.dynamicIsland, forceShow = true)
                 } else {
                     detachFallbackDynamicIslandAlertImmediate()
                     syncFallbackDynamicIslandLivePill()
@@ -4865,27 +4970,47 @@ class StatusBarOverlayService : Service() {
                 }
             },
             onActionClicked = { actionAlert, action ->
-                fallbackIslandAlertQueue.clear()
-                dismissFallbackDynamicIslandAlert(animated = false)
                 StatusCraftNotificationListener.triggerIslandAlertAction(this, actionAlert.key, action)
+                advanceOrDismissFallbackDynamicIslandAlert(animated = true)
             },
             onQuickReplySent = { replyAlert, replyText ->
-                StatusCraftNotificationListener.sendIslandQuickReply(this, replyAlert, replyText)
-                advanceOrDismissFallbackDynamicIslandAlert(animated = true)
+                val sent = StatusCraftNotificationListener.sendIslandQuickReply(this, replyAlert, replyText)
+                if (sent) {
+                    advanceOrDismissFallbackDynamicIslandAlert(animated = true)
+                }
+                sent
             },
             onFocusModeChanged = { focusable ->
                 setFallbackIslandAlertFocusable(focusable)
                 if (focusable) {
                     mainHandler.removeCallbacks(fallbackIslandAutoHideRunnable)
                 } else {
-                    scheduleFallbackDynamicIslandAutoHide(fallbackIslandCurrent ?: alert, di, extended = true)
+                    scheduleFallbackDynamicIslandAutoHide(fallbackIslandCurrent ?: alert, config.dynamicIsland, extended = true)
                 }
             },
             onExpandedByUser = {
-                scheduleFallbackDynamicIslandAutoHide(fallbackIslandCurrent ?: alert, di, extended = true)
+                scheduleFallbackDynamicIslandAutoHide(fallbackIslandCurrent ?: alert, config.dynamicIsland, extended = true)
             },
             onAdvanceQueuedAlert = {
                 advanceOrDismissFallbackDynamicIslandAlert(animated = true)
+            },
+            onInteractionStateChanged = { interacting ->
+                if (interacting) {
+                    mainHandler.removeCallbacks(fallbackIslandAutoHideRunnable)
+                } else {
+                    scheduleFallbackDynamicIslandAutoHide(
+                        fallbackIslandCurrent ?: alert,
+                        config.dynamicIsland,
+                        extended = fallbackIslandView?.isExpandedByUser() == true
+                    )
+                }
+            },
+            onExpansionChanged = { expanded ->
+                updateFallbackIslandAlertWindowWidth(
+                    fallbackIslandCurrent ?: alert,
+                    config.dynamicIsland,
+                    expanded = expanded
+                )
             }
         )
         view.bindAlert(alert, di, redactContent, resetExpansion = true)
@@ -4901,14 +5026,19 @@ class StatusBarOverlayService : Service() {
                     topMarginPx = topAnchorY,
                     onOutsideTouch = {
                         if (view.isReplyModeActive()) {
-                            view.releaseFocusIfNeeded()
-                        }
-                        if (!view.isIncomingCallActive()) {
-                            fallbackIslandAlertQueue.clear()
-                            dismissFallbackDynamicIslandAlert(animated = true)
+                            view.dismissQuickReplyBar()
                         }
                     },
-                    allowNoLimits = true
+                    allowNoLimits = true,
+                    dismissOnOutsideModal = false,
+                    onBackPressed = {
+                        if (view.isReplyModeActive()) {
+                            view.dismissQuickReplyBar()
+                            true
+                        } else {
+                            false
+                        }
+                    }
                 )
                 dialog.show()
                 fallbackIslandDialog = dialog
@@ -4931,7 +5061,7 @@ class StatusBarOverlayService : Service() {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
@@ -4975,11 +5105,13 @@ class StatusBarOverlayService : Service() {
         }
         val view = fallbackIslandView ?: return
         val params = fallbackIslandParams ?: return
-        val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val notFocusable = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val notTouchModal = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        val watchOutside = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
         val newFlags = if (focusable) {
-            params.flags and flag.inv()
+            (params.flags and notFocusable.inv()) or notTouchModal or watchOutside
         } else {
-            params.flags or flag
+            ((params.flags or notFocusable or notTouchModal) and watchOutside.inv())
         }
         if (newFlags != params.flags) {
             params.flags = newFlags
@@ -5002,7 +5134,13 @@ class StatusBarOverlayService : Service() {
         extended: Boolean
     ) {
         mainHandler.removeCallbacks(fallbackIslandAutoHideRunnable)
-        if (alert.isIncomingCall || fallbackIslandView?.isReplyModeActive() == true) return
+        if (alert.isIncomingCall ||
+            alert.isRingingAlarm ||
+            fallbackIslandView?.isReplyModeActive() == true ||
+            fallbackIslandView?.isUserInteracting() == true
+        ) {
+            return
+        }
         val delayMs = if (alert.autoHideOverrideMs > 0L && !extended) {
             alert.autoHideOverrideMs.coerceIn(1500L, 10000L)
         } else {

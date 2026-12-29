@@ -298,7 +298,7 @@ private enum class OneUiSettingsPage(
         "Clock, Island & Media",
         "island",
         0xFF6366F1,
-        listOf("dynamic island", "island", "heads up", "popup", "cutout", "punch hole", "brief", "banner", "quick reply", "reply", "split bubble", "full island", "hybrid", "live activity", "compact", "sports", "live score", "system event", "charging", "bluetooth", "ringer", "flashlight", "torch", "neon glow", "progress ring", "alert queue", "mute", "swipe", "dismiss", "now island", "m3 expressive", "material you", "border", "rim", "call", "timer", "media")
+        listOf("dynamic island", "island", "heads up", "popup", "cutout", "punch hole", "brief", "banner", "quick reply", "reply", "split bubble", "full island", "hybrid", "live activity", "compact", "sports", "live score", "system event", "charging", "bluetooth", "ringer", "flashlight", "torch", "neon glow", "progress ring", "alert queue", "mute", "swipe", "dismiss", "now island", "m3 expressive", "material you", "border", "rim", "call", "timer", "media", "suppress stock heads-up", "double heads-up", "duplicate alerts", "alarm")
     ),
     NOTIFICATIONS(
         "Notifications & Live Pill",
@@ -512,7 +512,7 @@ private enum class OneUiSubMenu(
     DYNAMIC_ISLAND_TUNING(
         "Dynamic Island Tuning & Filters",
         OneUiSettingsPage.DYNAMIC_ISLAND,
-        listOf("dynamic island", "island", "heads up", "popup", "cutout", "timeout", "swipe", "mute", "lock screen", "width", "height", "quick reply", "reply", "split bubble", "full island", "fullscreen", "neon", "rim", "border", "progress ring", "system event", "flashlight", "charging", "bluetooth", "ringer", "sports", "alert queue")
+        listOf("dynamic island", "island", "heads up", "popup", "cutout", "timeout", "swipe", "mute", "lock screen", "width", "height", "quick reply", "reply", "split bubble", "full island", "fullscreen", "neon", "rim", "border", "progress ring", "system event", "flashlight", "charging", "bluetooth", "ringer", "sports", "alert queue", "suppress stock heads-up", "double heads-up", "duplicate alerts", "alarm")
     ),
     MEDIA_CARD_TUNING(
         "Media Card Colors & Seek Bar",
@@ -11439,6 +11439,27 @@ private fun CustomizerTab(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-Suppress Stock Heads-Up", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Automatically hide Android / One UI's native pop-up banners via Shizuku while Dynamic Island alerts are active (restored automatically when stopped)",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = di.suppressStockHeadsUp,
+                    onCheckedChange = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(suppressStockHeadsUp = it)))
+                    }
+                )
+            }
+
             OneUiSettingDivider()
             Text("System Event Pop-Ups", fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Text(
@@ -18916,6 +18937,9 @@ private fun ExportScriptsTab(
                     }
                     if (config.autoHideStockIcons) {
                         appendLine("cmd statusbar send-disable-flag $disableFlags 2>/dev/null || true")
+                    }
+                    if (config.shouldSuppressStockHeadsUp(true)) {
+                        appendLine("settings put global heads_up_notifications_enabled 0 2>/dev/null || true")
                     }
                     appendLine("# Starts overlay via exported receiver (requires External Automation enabled)")
                     appendLine("am broadcast -a dev.statuscraft.oneui9.ACTION_START_OVERLAY -n $appId/.automation.AutomationCommandReceiver")
