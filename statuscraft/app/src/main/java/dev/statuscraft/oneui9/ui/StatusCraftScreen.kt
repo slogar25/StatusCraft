@@ -228,154 +228,154 @@ private enum class OneUiSettingsPage(
         "Setup & Surfaces",
         "shield",
         0xFF3B82F6,
-        listOf("shizuku", "overlay", "blacklist", "hide", "stock", "calibration", "s26", "offset", "fullscreen", "immersive", "landscape", "boot", "burn-in", "oled", "contrast", "tile", "exclude", "per-app", "exclusion", "apps", "force light", "force dark", "white icons", "black icons", "icon contrast", "health", "checklist", "setup", "permissions", "battery optimization", "sleeping apps", "wizard", "onboarding", "troubleshoot", "reset", "defaults", "restore", "mask pill")
+        listOf("shizuku", "overlay", "blacklist", "hide", "stock", "calibration", "s26", "offset", "fullscreen", "immersive", "landscape", "boot", "burn-in", "oled", "contrast", "tile", "exclude", "per-app", "exclusion", "apps", "force light", "force dark", "white icons", "black icons", "icon contrast", "health", "checklist", "setup", "permissions", "battery optimization", "sleeping apps", "wizard", "onboarding", "troubleshoot", "reset", "defaults", "restore", "mask pill", "adb", "shell", "stock icons", "pixel compat", "battery percent")
     ),
     QUICK_SETTINGS(
         "QS Status Bar & Mask",
         "Setup & Surfaces",
         "layers",
         0xFF0EA5E9,
-        listOf("quick settings", "qs", "shade", "panel", "accessibility", "carry-over", "stock shade", "backdrop", "pixel", "aosp", "material you", "mask", "hide stock", "quickstar")
+        listOf("quick settings", "qs", "shade", "panel", "accessibility", "carry-over", "stock shade", "backdrop", "pixel", "aosp", "material you", "mask", "hide stock", "quickstar", "status bar", "battery percent", "stock battery")
     ),
     QS_HEADER_BANNER(
         "QS Header Banner & Clock",
         "Setup & Surfaces",
         "banner",
         0xFF0284C7,
-        listOf("header banner", "header image", "banner", "gallery", "auto-rotate", "rotate", "webp", "gradient", "cutout", "dpi", "date", "date cover", "shadow", "scrim", "feather", "header clock", "qs clock", "analog", "split", "clock", "font", "ttf", "otf", "quick settings")
+        listOf("header banner", "header image", "banner", "gallery", "auto-rotate", "rotate", "webp", "gradient", "cutout", "dpi", "date", "date cover", "shadow", "scrim", "feather", "header clock", "qs clock", "analog", "split", "clock", "font", "ttf", "otf", "quick settings", "bleed", "cover", "dro223", "custom image", "photo")
     ),
     LOCK_SCREEN(
         "Lock Screen Visibility",
         "Setup & Surfaces",
         "lock",
         0xFF4F46E5,
-        listOf("lock screen", "lockscreen", "keyguard", "aod", "always on display", "privacy", "hide notifications", "opacity", "dim", "accessibility", "charging", "plugged in", "bolt", "hide on lock screen")
+        listOf("lock screen", "lockscreen", "keyguard", "aod", "always on display", "privacy", "hide notifications", "opacity", "dim", "accessibility", "charging", "plugged in", "bolt", "hide on lock screen", "charging indicator", "backdrop", "custom clock")
     ),
     PRESETS(
         "Themes & Presets",
         "Themes & Bar Layout",
         "palette",
         0xFF6366F1,
-        listOf("preset", "theme", "one ui", "minimal", "neon", "industrial", "saved", "custom preset", "auto switch", "schedule", "day", "night", "dark mode", "light mode", "automatic")
+        listOf("preset", "theme", "one ui", "minimal", "neon", "industrial", "saved", "custom preset", "auto switch", "schedule", "day", "night", "dark mode", "light mode", "automatic", "icon pack", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit")
     ),
     DUAL_BAR(
         "Dual Status Bar",
         "Themes & Bar Layout",
         "dual_rows",
         0xFF0284C7,
-        listOf("dual", "two row", "2-row", "stack", "height", "row split", "dual clock side", "ancient", "ancientos", "big day", "traffic pill", "battery bar", "hide battery")
+        listOf("dual", "two row", "2-row", "stack", "height", "row split", "dual clock side", "ancient", "ancientos", "big day", "traffic pill", "battery bar", "hide battery", "battery percent", "percentage", "horizontal", "vertical", "ancient dual", "text only")
     ),
     STATUS_BAR_BACKDROP(
         "Status Bar Backdrop",
         "Themes & Bar Layout",
         "backdrop",
         0xFF334155,
-        listOf("backdrop", "black bar", "solid bar", "status bar background", "notch", "cutout", "hide camera", "bezel", "opacity", "height", "corner", "full width", "system match", "custom color")
+        listOf("backdrop", "black bar", "solid bar", "status bar background", "notch", "cutout", "hide camera", "bezel", "opacity", "height", "corner", "full width", "system match", "custom color", "material you", "pill bar", "floating", "dark mode", "light mode")
     ),
     CUSTOM_FONTS(
         "Status Bar Fonts",
         "Themes & Bar Layout",
         "font",
         0xFF8B5CF6,
-        listOf("font", "fonts", "ttf", "otf", "typeface", "typography", "custom font", "clock font", "battery font", "weather font", "speed font", "monospace", "condensed", "serif", "sans", "letter spacing", "scale")
+        listOf("font", "fonts", "ttf", "otf", "typeface", "typography", "custom font", "clock font", "battery font", "weather font", "speed font", "monospace", "condensed", "serif", "sans", "letter spacing", "scale", "weight", "bold", "black", "900", "live pill", "ttc")
     ),
     RENDERING(
         "Scale, Tint & Geometry",
         "Themes & Bar Layout",
         "sliders",
         0xFFE11D48,
-        listOf("geometry", "scale", "spacing", "radius", "tint", "color", "alignment", "baseline", "density", "wireframe", "rendering", "debug")
+        listOf("geometry", "scale", "spacing", "radius", "tint", "color", "alignment", "baseline", "density", "wireframe", "rendering", "debug", "size", "global scale", "icon spacing", "corner radius", "custom tint", "accent")
     ),
     CLOCK(
         "Clock & Date",
         "Clock, Island & Media",
         "clock",
         0xFF0891B2,
-        listOf("clock", "time", "am", "pm", "am/pm", "seconds", "24h", "12h", "date", "format", "single line", "font size", "margin", "offset", "quickstar", "good lock", "position", "right", "center", "left", "hide clock", "move clock", "color", "tint", "gradient", "hex", "clock color", "date color", "chip", "clock chip", "pill", "neon", "outline", "border", "glow", "background", "badge", "capsule", "frosted", "bevel", "brackets")
+        listOf("clock", "time", "am", "pm", "am/pm", "seconds", "24h", "12h", "date", "format", "single line", "font size", "margin", "offset", "quickstar", "good lock", "position", "right", "center", "left", "hide clock", "move clock", "color", "tint", "gradient", "hex", "clock color", "date color", "chip", "clock chip", "pill", "neon", "outline", "border", "glow", "background", "badge", "capsule", "frosted", "bevel", "brackets", "weekday", "date order", "top row", "bottom row")
     ),
     DYNAMIC_ISLAND(
         "Dynamic Island",
         "Clock, Island & Media",
         "island",
         0xFF6366F1,
-        listOf("dynamic island", "island", "heads up", "popup", "cutout", "punch hole", "brief", "banner", "quick reply", "reply", "split bubble", "full island", "hybrid", "live activity", "compact", "sports", "live score", "system event", "charging", "bluetooth", "ringer", "flashlight", "torch", "neon glow", "progress ring", "alert queue", "mute")
+        listOf("dynamic island", "island", "heads up", "popup", "cutout", "punch hole", "brief", "banner", "quick reply", "reply", "split bubble", "full island", "hybrid", "live activity", "compact", "sports", "live score", "system event", "charging", "bluetooth", "ringer", "flashlight", "torch", "neon glow", "progress ring", "alert queue", "mute", "swipe", "dismiss", "now island", "m3 expressive", "material you", "border", "rim", "call", "timer", "media")
     ),
     NOTIFICATIONS(
         "Notifications & Live Pill",
         "Clock, Island & Media",
         "bell",
         0xFFD97706,
-        listOf("notification", "alert", "live", "pill", "now bar", "spotify", "app color", "offset", "nudge", "ignore", "filter", "block", "sports", "live pill")
+        listOf("notification", "alert", "live", "pill", "now bar", "spotify", "app color", "offset", "nudge", "ignore", "filter", "block", "sports", "live pill", "monochrome", "adaptive", "chime", "live activity")
     ),
     MEDIA_PLAYER(
         "Floating Media & Live Cards",
         "Clock, Island & Media",
         "media",
         0xFFE11D48,
-        listOf("media", "player", "music", "spotify", "one ui 9", "album art", "artwork", "scrim", "seek bar", "wave", "play", "pause", "podcast", "youtube", "audio", "card", "floating", "live card", "sports card")
+        listOf("media", "player", "music", "spotify", "one ui 9", "album art", "artwork", "scrim", "seek bar", "wave", "play", "pause", "podcast", "youtube", "audio", "card", "floating", "live card", "sports card", "frosted", "glass", "blur", "m3 expressive", "material you", "auto dismiss", "buttons", "live sports", "swipe dismiss")
     ),
     WEATHER_BADGE(
         "Live Weather Badge",
         "Clock, Island & Media",
         "weather",
         0xFF0284C7,
-        listOf("weather", "temperature", "temp", "forecast", "sun", "rain", "cloud", "snow", "storm", "city", "zip", "location", "celsius", "fahrenheit", "open-meteo", "badge", "refresh", "interval", "icon style")
+        listOf("weather", "temperature", "temp", "forecast", "sun", "rain", "cloud", "snow", "storm", "city", "zip", "location", "celsius", "fahrenheit", "open-meteo", "badge", "refresh", "interval", "icon style", "gps", "manual city", "auto location", "left of clock", "ancient")
     ),
     CONNECTIVITY(
         "Signal & Wi-Fi",
         "Status Icons & Packs",
         "wifi",
         0xFF2563EB,
-        listOf("signal", "wifi", "wi-fi", "5g", "lte", "4g", "network", "badge", "cellular", "bars", "dual sim", "sim", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "aero", "slanted", "equalizer", "wireframe", "hollow", "vu", "segmented", "compact", "split", "wedge", "diamond", "sonar", "ripple")
+        listOf("signal", "wifi", "wi-fi", "5g", "lte", "4g", "network", "badge", "cellular", "bars", "dual sim", "sim", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "aero", "slanted", "equalizer", "wireframe", "hollow", "vu", "segmented", "compact", "split", "wedge", "diamond", "sonar", "ripple", "horizontal", "vertical", "offset", "wifi 6", "wifi 6e", "wifi 7", "generation", "match signal")
     ),
     BATTERY(
         "Battery & Charging",
         "Status Icons & Packs",
         "battery",
         0xFF16A34A,
-        listOf("battery", "hide battery", "no battery", "hidden", "charging", "percent", "pill", "ring", "neon", "glow", "shadow", "animation", "color rules", "test battery", "temperature", "temp", "wattage", "watts", "telemetry", "temp color", "wattage color", "temp size", "wattage size", "temp position", "wattage position", "top bar", "battery bar", "rainbow", "shimmer", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit")
+        listOf("battery", "hide battery", "no battery", "hidden", "charging", "percent", "pill", "ring", "neon", "glow", "shadow", "animation", "color rules", "test battery", "temperature", "temp", "wattage", "watts", "telemetry", "temp color", "wattage color", "temp size", "wattage size", "temp position", "wattage position", "top bar", "battery bar", "rainbow", "shimmer", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "percentage", "font thickness", "bold", "text only", "horizontal", "vertical", "offset", "bolt", "ancient")
     ),
     SYSTEM_LOGO(
         "System Icons & Custom Logo",
         "Status Icons & Packs",
         "sparkle",
         0xFF0D9488,
-        listOf("system", "speed", "network speed", "traffic", "upload", "download", "vpn", "alarm", "bluetooth", "mute", "dnd", "nfc", "airplane", "hotspot", "battery saver", "rotation", "logo", "emblem", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "icon pack")
+        listOf("system", "speed", "network speed", "traffic", "upload", "download", "vpn", "alarm", "bluetooth", "mute", "dnd", "nfc", "airplane", "hotspot", "battery saver", "rotation", "logo", "emblem", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "icon pack", "horizontal", "vertical", "offset", "bluetooth battery", "rotation lock", "auto-rotate", "activity tint", "mode badge", "custom image")
     ),
     SVG_PACKS(
         "Custom SVG Packs & Store",
         "Status Icons & Packs",
         "pack",
         0xFF7C3AED,
-        listOf("svg", "store", "pack", "import", "custom icon", "slot", "online", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "built-in")
+        listOf("svg", "store", "pack", "import", "custom icon", "slot", "online", "velo", "plush", "halo", "slate", "pulse", "prism", "glyph", "chip", "apex", "air", "pixel8", "8-bit", "built-in", "iconify", "github", "update", "opacity", "emblem", "vector")
     ),
     QUICK_TAP(
         "Quick Tap Actions",
         "Gestures & Automation",
         "gesture",
         0xFFF59E0B,
-        listOf("quick tap", "tap", "double tap", "long press", "gesture", "shortcut", "flashlight", "torch", "screenshot", "lock screen", "now bar", "gap", "zone", "touch", "tasker", "app", "media", "clock", "battery", "weather", "swipe")
+        listOf("quick tap", "tap", "double tap", "long press", "gesture", "shortcut", "flashlight", "torch", "screenshot", "lock screen", "now bar", "gap", "zone", "touch", "tasker", "app", "media", "clock", "battery", "weather", "swipe", "launch app", "play pause", "haptic", "strip height", "left", "center", "right")
     ),
     AUTOMATION(
         "Modes, Routines & Tasker",
         "Gestures & Automation",
         "automation",
         0xFF8B5CF6,
-        listOf("modes", "routines", "samsung modes", "tasker", "macrodroid", "automation", "deep link", "intent", "plugin", "mode badge", "custom live pill", "trigger", "shortcut", "turn off", "turn on")
+        listOf("modes", "routines", "samsung modes", "tasker", "macrodroid", "automation", "deep link", "intent", "plugin", "mode badge", "custom live pill", "trigger", "shortcut", "turn off", "turn on", "variable", "%var", "overlay", "preset", "accent", "banner", "broadcast", "routine")
     ),
     EXPORT_RRO(
         "Backup, Import & Reset",
         "Backup & App Info",
         "export",
         0xFF4F46E5,
-        listOf("export", "import", "share", "json", "script", "rro", "backup", "restore", "share code", "sc1", "clipboard", "undo", "preset", "reset")
+        listOf("export", "import", "share", "json", "script", "rro", "backup", "restore", "share code", "sc1", "clipboard", "undo", "preset", "reset", "adb", "shell", "file", "statuscraft.json", "friend-safe", "calibration", "personal", "embed banner", "factory reset")
     ),
     ABOUT(
         "About StatusCraft Studio",
         "Backup & App Info",
         "info",
         0xFF38BDF8,
-        listOf("about", "version", "slogar25", "developer", "paypal", "donate", "support", "telegram", "community", "credits", "ancient", "android", "sdk", "design", "material", "one ui", "expressive", "diagnostics", "info")
+        listOf("about", "version", "slogar25", "developer", "paypal", "donate", "support", "telegram", "community", "credits", "ancient", "android", "sdk", "design", "material", "one ui", "expressive", "diagnostics", "info", "changelog", "privacy", "battery", "device", "model", "dro223")
     )
 }
 
@@ -402,12 +402,12 @@ private enum class OneUiSubMenu(
     QS_BANNER_CUTOUTS(
         "Button Cutouts & Stock Date Cover",
         OneUiSettingsPage.QS_HEADER_BANNER,
-        listOf("cutout", "button", "date cover", "bleed", "feather", "dpi", "stock date")
+        listOf("cutout", "button", "date cover", "bleed", "feather", "dpi", "stock date", "blend", "frosted", "softness", "stock clock")
     ),
     QS_CLOCK_TUNING(
         "Header Clock Colors, Size & Position",
         OneUiSettingsPage.QS_HEADER_BANNER,
-        listOf("header clock", "qs clock", "clock color", "clock size", "indent", "weight", "offset")
+        listOf("header clock", "qs clock", "clock color", "clock size", "indent", "weight", "offset", "font", "ttf", "otf", "date color", "gradient", "shadow")
     ),
     OVERLAY_CALIBRATION(
         "Placement & Calibration",
@@ -432,7 +432,7 @@ private enum class OneUiSubMenu(
     SIGNAL_WIFI_TUNING(
         "Signal, Badge & Wi-Fi Fine-Tune",
         OneUiSettingsPage.CONNECTIVITY,
-        listOf("signal size", "wifi size", "5g", "lte", "generation", "wifi 6", "wifi 7", "tint", "offset")
+        listOf("signal size", "wifi size", "5g", "lte", "generation", "wifi 6", "wifi 7", "tint", "offset", "horizontal", "vertical", "nudge", "badge", "wifi 6e")
     ),
     BATTERY_COLORS_RULES(
         "Colors, Glow & 3D Shadow",
@@ -442,7 +442,7 @@ private enum class OneUiSubMenu(
     BATTERY_PERCENT_TUNING(
         "Battery Percentage Fine-Tune",
         OneUiSettingsPage.BATTERY,
-        listOf("battery percent", "percentage size", "font weight", "thickness", "bold", "standalone", "ancient", "text only", "percent color", "offset", "bolt")
+        listOf("battery percent", "percentage size", "font weight", "thickness", "bold", "standalone", "ancient", "text only", "percent color", "offset", "bolt", "horizontal", "vertical", "gradient", "letter spacing", "percent sign", "charging bolt", "900", "black")
     ),
     BATTERY_TOP_BAR(
         "Top-Edge Battery Bar",
@@ -467,7 +467,7 @@ private enum class OneUiSubMenu(
     SYSTEM_ICONS_TUNING(
         "System Icons Size, Color & Per-Icon Tune",
         OneUiSettingsPage.SYSTEM_LOGO,
-        listOf("system icon", "per-icon", "vpn", "bluetooth", "alarm", "rotation", "dnd", "nfc", "volume", "vibrate")
+        listOf("system icon", "per-icon", "vpn", "bluetooth", "alarm", "rotation", "dnd", "nfc", "volume", "vibrate", "horizontal", "vertical", "nudge", "airplane", "hotspot", "battery saver")
     ),
     NETWORK_SPEED_TUNING(
         "Network Traffic Fine-Tune",
@@ -482,7 +482,7 @@ private enum class OneUiSubMenu(
     BACKDROP_TUNING(
         "Backdrop Size, Opacity & Color",
         OneUiSettingsPage.STATUS_BAR_BACKDROP,
-        listOf("backdrop", "opacity", "corner", "border", "black bar", "height", "system match", "custom color")
+        listOf("backdrop", "opacity", "corner", "border", "black bar", "height", "system match", "custom color", "material you", "floating", "pill", "tone", "hex")
     ),
     DUAL_BAR_TUNING(
         "Row Spacing, Scale & Colors",
@@ -512,12 +512,12 @@ private enum class OneUiSubMenu(
     DYNAMIC_ISLAND_TUNING(
         "Dynamic Island Tuning & Filters",
         OneUiSettingsPage.DYNAMIC_ISLAND,
-        listOf("dynamic island", "island", "heads up", "popup", "cutout", "timeout", "swipe", "mute", "lock screen", "width", "height", "quick reply", "reply", "split bubble", "full island", "fullscreen")
+        listOf("dynamic island", "island", "heads up", "popup", "cutout", "timeout", "swipe", "mute", "lock screen", "width", "height", "quick reply", "reply", "split bubble", "full island", "fullscreen", "neon", "rim", "border", "progress ring", "system event", "flashlight", "charging", "bluetooth", "ringer", "sports", "alert queue")
     ),
     MEDIA_CARD_TUNING(
         "Media Card Colors & Seek Bar",
         OneUiSettingsPage.MEDIA_PLAYER,
-        listOf("seek bar", "wave", "scrim", "thumb", "ring", "corner", "media color", "timestamps", "one ui 9")
+        listOf("seek bar", "wave", "scrim", "thumb", "ring", "corner", "media color", "timestamps", "one ui 9", "frosted", "glass", "blur", "m3 expressive", "auto dismiss", "buttons", "live card")
     )
 }
 
@@ -1006,6 +1006,7 @@ fun StatusCraftScreen(
 
             // Sticky Live Galaxy Cutout Preview with smooth lightweight expand/collapse
             val allowLivePreview = activePage != OneUiSettingsPage.ABOUT &&
+                activePage != OneUiSettingsPage.EXPORT_RRO &&
                 activePage != OneUiSettingsPage.MEDIA_PLAYER &&
                 activePage != OneUiSettingsPage.QUICK_TAP &&
                 activePage != OneUiSettingsPage.AUTOMATION &&
@@ -1242,6 +1243,7 @@ fun StatusCraftScreen(
                             shizukuReady = shizukuReady,
                             overlayRunning = overlayRunning,
                             qsAccessibilityActive = qsAccessibilityActive,
+                            setupHealth = setupHealth,
                             onCopyText = onCopyText
                         )
                     }
@@ -6324,7 +6326,7 @@ private fun CustomizerTab(
                 valueText = StatusBarRenderer.formatBatteryTemperature(sim.batteryTemperatureC, bt.temperatureUnit),
                 value = sim.batteryTemperatureC.coerceIn(15, 48).toFloat(),
                 range = 15f..48f,
-                onValueChange = { onUpdateSim(sim.copy(showBatteryTemperature = true, batteryTemperatureC = it.roundToInt())) }
+                onValueChange = { onUpdateSim(sim.copy(batteryTemperatureC = it.roundToInt())) }
             )
         }
         if (bt.showChargingWattage) {
@@ -13287,7 +13289,7 @@ private fun CustomizerTab(
             )
             if (sp.colorMode == "activity_tint") {
                 Text(
-                    "Tints active downloads sky-blue and upload-heavy transfers emerald/amber automatically.",
+                    "Tints moderate traffic (≥500 KB/s) sky-blue and high-speed transfers (≥5 MB/s) emerald automatically.",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -14387,7 +14389,8 @@ private fun SvgImportTab(
                                         config.copy(
                                             customLogo = config.customLogo.copy(
                                                 enabled = nextEnabled,
-                                                logoId = if (nextEnabled) spec.id else config.customLogo.logoId
+                                                logoId = if (nextEnabled) spec.id else config.customLogo.logoId,
+                                                colorMode = if (nextEnabled && config.customLogo.colorMode == "original") "adaptive" else config.customLogo.colorMode
                                             )
                                         )
                                     )
@@ -14465,7 +14468,7 @@ private fun SvgImportTab(
                                 config.copy(
                                     customIconPack = pack.copy(
                                         packName = fetched.packName,
-                                        signalByLevel = fetched.signalByLevel,
+                                        signalByLevel = fetched.signalByLevel.ifEmpty { pack.signalByLevel },
                                         batteryDefault = fetched.batteryDefault ?: pack.batteryDefault,
                                         batteryCharging = fetched.batteryCharging ?: pack.batteryCharging,
                                         batteryLow = fetched.batteryLow ?: pack.batteryLow,
@@ -18488,7 +18491,7 @@ private fun ImportConfigPreviewDialog(
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("Keep My Device Calibration", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Preserves your screen offsets & QS button cutouts for your phone model",
+                            "Preserves your status bar, clock, notification & Island offsets, Pixel compat & QS button cutouts",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -18506,7 +18509,7 @@ private fun ImportConfigPreviewDialog(
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("Keep My Personal Settings", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Keeps your weather city, temperature unit & excluded apps list",
+                            "Keeps your weather location & unit, ignored/muted/excluded apps, per-app contrast overrides & Quick Tap actions",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -18567,6 +18570,9 @@ private fun ExportScriptsTab(
     var includePersonalAndCalibration by remember { mutableStateOf(false) }
     val hasCustomBanner = remember(config.quickSettings.headerBanner.localFilePath, config.quickSettings.headerBanner.source) {
         ConfigShareManager.hasShareableCustomLocalBanner(ctx, config)
+    }
+    val localBannerOversized = remember(config.quickSettings.headerBanner.localFilePath, config.quickSettings.headerBanner.source) {
+        ConfigShareManager.isCustomLocalBannerOversized(ctx, config)
     }
     var embedCustomBanner by remember(hasCustomBanner) { mutableStateOf(hasCustomBanner) }
 
@@ -18681,9 +18687,9 @@ private fun ExportScriptsTab(
                 Text("Include Personal & Device Calibration", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 Text(
                     if (includePersonalAndCalibration) {
-                        "Full personal backup · includes your weather city, excluded apps & screen cutout offsets"
+                        "Full personal backup · includes weather location, app ignore/mute/exclude & contrast lists, Quick Tap actions & screen cutout offsets"
                     } else {
-                        "Friend-safe share · hides your weather city & excluded apps so others keep their calibration"
+                        "Friend-safe share · strips weather location, ignored/muted/excluded app lists, per-app contrast, Quick Tap actions & local font/banner paths"
                     },
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -18704,7 +18710,7 @@ private fun ExportScriptsTab(
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Embed Custom QS Banner Image", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        "Includes your custom banner photo inside the exported .statuscraft.json file",
+                        "Includes your custom banner photo (up to 1.2 MB) inside exported .statuscraft.json files (not SC1: share codes)",
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -18714,6 +18720,12 @@ private fun ExportScriptsTab(
                     onCheckedChange = { embedCustomBanner = it }
                 )
             }
+        } else if (localBannerOversized) {
+            Text(
+                "Custom QS banner photo exceeds the 1.2 MB embed limit and won't be bundled in exported files.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         Button(
@@ -18751,6 +18763,19 @@ private fun ExportScriptsTab(
             shape = RoundedCornerShape(14.dp)
         ) {
             Text("Share Compact Code to Chat (Telegram / Discord)", fontSize = 12.sp)
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                "Backup scope: saves your active visual, layout, and custom SVG pack settings. Custom .ttf/.otf font files, My Saved Presets, Auto-Switch rules, and Automation preferences stay on-device.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+            )
         }
     }
 
@@ -18847,7 +18872,7 @@ private fun ExportScriptsTab(
 
     SectionCard(
         title = "Advanced · Shell Script & Raw JSON",
-        subtitle = "ADB / Shizuku apply script and RRO package metadata for power users"
+        subtitle = "ADB / Shizuku shell script and raw config JSON file for power users"
     ) {
         TextButton(
             onClick = { showAdvancedScript = !showAdvancedScript },
@@ -18862,20 +18887,38 @@ private fun ExportScriptsTab(
             val blacklist = config.effectiveBlacklistString()
             val applyScript = remember(config) {
                 val appId = BuildConfig.APPLICATION_ID
+                val hideClock = config.shouldHideStockClock()
+                val hideNotifs = config.shouldReplaceStockNotifications()
+                val hideBatPct = config.shouldHideStockBatteryPercentInQs()
+                val disableFlags = buildList {
+                    add("system-icons")
+                    if (hideClock) add("clock")
+                    if (hideNotifs) add("notification-icons")
+                }.joinToString(" ")
                 buildString {
                     appendLine("#!/system/bin/sh")
                     appendLine("pm grant $appId android.permission.WRITE_SECURE_SETTINGS 2>/dev/null || true")
                     appendLine("pm grant $appId android.permission.READ_PHONE_STATE 2>/dev/null || true")
                     appendLine("appops set $appId SYSTEM_ALERT_WINDOW allow 2>/dev/null || true")
+                    if (hideBatPct) {
+                        appendLine("settings put system display_battery_percentage 0 2>/dev/null || true")
+                        if (config.quickSettings.pixelCompat) {
+                            appendLine("settings put system status_bar_show_battery_percent 0 2>/dev/null || true")
+                        }
+                    }
                     if (blacklist.isNotEmpty()) {
                         appendLine("settings put secure icon_blacklist \"$blacklist\"")
                     } else {
                         appendLine("settings delete secure icon_blacklist")
                     }
-                    if (config.autoHideStockIcons) {
-                        appendLine("cmd statusbar send-disable-flag system-icons 2>/dev/null || true")
+                    if (hideNotifs || hideClock) {
+                        appendLine("cmd notification allow_listener $appId/$appId.overlay.StatusCraftNotificationListener 2>/dev/null || true")
                     }
-                    appendLine("am start-foreground-service -n $appId/.overlay.StatusBarOverlayService")
+                    if (config.autoHideStockIcons) {
+                        appendLine("cmd statusbar send-disable-flag $disableFlags 2>/dev/null || true")
+                    }
+                    appendLine("# Starts overlay via exported receiver (requires External Automation enabled)")
+                    appendLine("am broadcast -a dev.statuscraft.oneui9.ACTION_START_OVERLAY -n $appId/.automation.AutomationCommandReceiver")
                 }
             }
             val exportIoScope = rememberCoroutineScope()
@@ -18969,11 +19012,39 @@ private fun AboutAppTab(
     shizukuReady: Boolean,
     overlayRunning: Boolean,
     qsAccessibilityActive: Boolean,
+    setupHealth: SetupHealthSnapshot = SetupHealthSnapshot(),
     onCopyText: (String, String) -> Unit
 ) {
     val ctx = LocalContext.current
     val deviceName = remember { detectDeviceShortName() }
+    val modelName = remember { Build.MODEL.orEmpty().trim() }
+    val deviceDisplay = remember(deviceName, modelName) {
+        if (modelName.isNotBlank() && !deviceName.contains(modelName, ignoreCase = true)) {
+            "$deviceName ($modelName)"
+        } else {
+            deviceName
+        }
+    }
     val oneUiVer = remember { detectSamsungOneUiVersion() }
+    val minSdk = remember(ctx) { ctx.applicationInfo.minSdkVersion }
+    val targetSdk = remember(ctx) { ctx.applicationInfo.targetSdkVersion }
+    fun androidReleaseForApi(api: Int): String? = when (api) {
+        33 -> "13"
+        34 -> "14"
+        35 -> "15"
+        36 -> "16"
+        37 -> "17"
+        else -> null
+    }
+    val minRel = androidReleaseForApi(minSdk)
+    val targetRel = androidReleaseForApi(targetSdk)
+    val sdkRangeBadge = if (minRel != null && targetRel != null) {
+        "Android $minRel–$targetRel"
+    } else {
+        "API $minSdk–$targetSdk"
+    }
+    val targetSdkLabel = if (targetRel != null) "Android $targetRel (API $targetSdk)" else "API $targetSdk"
+    val minSdkLabel = if (minRel != null) "Android $minRel (API $minSdk)" else "API $minSdk"
     var linkFeedback by remember { mutableStateOf<String?>(null) }
 
     val paypalUrl = "https://www.paypal.me/Slogar25"
@@ -19142,7 +19213,7 @@ private fun AboutAppTab(
                     listOf(
                         "v${BuildConfig.VERSION_NAME}",
                         "One UI × M3 Expressive",
-                        "Android 13–17"
+                        sdkRangeBadge
                     ).forEach { badge ->
                         Surface(
                             shape = CircleShape,
@@ -19175,18 +19246,18 @@ private fun AboutAppTab(
         OneUiSettingDivider()
         AboutSpecRow(
             label = "Target Android",
-            value = "Android 17 (API 37)"
+            value = targetSdkLabel
         )
         OneUiSettingDivider()
         AboutSpecRow(
             label = "Minimum Android",
-            value = "Android 13 (API 33)"
+            value = minSdkLabel
         )
         OneUiSettingDivider()
         AboutSpecRow(
             label = "Your Device",
             value = buildString {
-                append(deviceName)
+                append(deviceDisplay)
                 append(" · Android ")
                 append(Build.VERSION.RELEASE)
                 append(" (API ")
@@ -19371,7 +19442,7 @@ private fun AboutAppTab(
 
         AboutActionRow(
             title = "Copy Support Diagnostics",
-            subtitle = "Copies version, device, Android API, Shizuku & Accessibility status",
+            subtitle = "Copies version, device, Android API, Shizuku, Accessibility, Overlay, Notification & Battery status",
             onClick = {
                 val diag = buildString {
                     appendLine("StatusCraft Studio v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
@@ -19381,9 +19452,11 @@ private fun AboutAppTab(
                     appendLine("Shizuku: ${if (shizukuReady) "Linked" else "Not Linked"}")
                     appendLine("Overlay: ${if (overlayRunning) "Running" else "Stopped"}")
                     appendLine("QS Accessibility: ${if (qsAccessibilityActive) "Active" else "Inactive"}")
+                    appendLine("Appear on Top Permission: ${if (setupHealth.canDrawOverlays) "Granted" else "Missing"}")
+                    appendLine("Notification Access: ${if (setupHealth.notificationAccessGranted) "Granted" else "Missing"}")
+                    appendLine("Battery Unrestricted: ${if (setupHealth.batteryUnrestricted) "Yes" else "No"}")
                 }.trim()
                 onCopyText("Diagnostics", diag)
-                linkFeedback = "Diagnostics copied to clipboard"
             }
         )
 
@@ -19434,7 +19507,7 @@ private fun AboutAppTab(
         subtitle = "Zero telemetry, zero ads, battery-first architecture"
     ) {
         Text(
-            text = "StatusCraft Studio renders 100% locally on your device. No analytics, no ads, and no background timers run while the screen is off, locked on AOD, or inside fullscreen apps.",
+            text = "StatusCraft Studio renders 100% locally on your device with zero analytics or ads. Network access is only used when you opt into Live Weather (Open-Meteo) or browse the online SVG Icon Store (GitHub / Iconify), and background tickers pause while the screen is off, locked on AOD, or inside fullscreen apps.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

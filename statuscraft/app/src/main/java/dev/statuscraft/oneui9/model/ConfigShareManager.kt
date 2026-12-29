@@ -83,6 +83,14 @@ object ConfigShareManager {
         return file.length() in 1L..MAX_EMBEDDED_BANNER_BYTES.toLong()
     }
 
+    fun isCustomLocalBannerOversized(context: Context, config: StatusBarConfig): Boolean {
+        val path = config.quickSettings.headerBanner.localFilePath
+        if (config.quickSettings.headerBanner.source != "image" || path.isBlank()) return false
+        if (BuiltInQsHeaderBanners.resolveSafeAssetPath(path) != null) return false
+        val file = resolveSafeLocalBannerFile(context, path) ?: return false
+        return file.length() > MAX_EMBEDDED_BANNER_BYTES.toLong()
+    }
+
     private fun resolveSafeLocalBannerFile(context: Context, path: String): File? {
         return try {
             val baseDir = context.filesDir.canonicalFile
@@ -270,6 +278,30 @@ object ConfigShareManager {
         return outFile to uri
     }
 
+    fun writeTempRawFile(
+        context: Context,
+        fileName: String,
+        content: String
+    ): Pair<File, Uri> {
+        val dir = File(context.cacheDir, SHARED_DIR_NAME).apply { mkdirs() }
+        dir.listFiles()?.forEach { old ->
+            if (System.currentTimeMillis() - old.lastModified() > 24L * 60L * 60L * 1000L) {
+                runCatching { old.delete() }
+            }
+        }
+        val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
+            .takeIf { it in setOf("json", "sh", "txt") } ?: "txt"
+        val safeStem = sanitizeFileBaseName(
+            fileName.substringBeforeLast('.', fileName),
+            "statuscraft_export"
+        )
+        val outFile = File(dir, "$safeStem.$ext")
+        outFile.writeText(content, StandardCharsets.UTF_8)
+        val authority = "${context.packageName}.fileprovider"
+        val uri = FileProvider.getUriForFile(context, authority, outFile)
+        return outFile to uri
+    }
+
     fun looksLikeImportablePayload(raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
         val trimmed = raw.trim()
@@ -372,62 +404,16 @@ object ConfigShareManager {
         } else {
             ""
         }
-        val safeFontPath = if (hb.headerClock.customFontPath.isNotBlank()) {
-            runCatching {
-                val baseDir = context.filesDir.canonicalFile
-                val candidate = File(hb.headerClock.customFontPath).canonicalFile
-                if (candidate.path.startsWith(baseDir.path + File.separator) && candidate.exists()) {
-                    candidate.path
-                } else {
-                    ""
-                }
-            }.getOrDefault("")
-        } else {
-            ""
-        }
-        val sbf = parsedRaw.statusBarFont
-        val safeGlobalFontPath = StatusBarFontManager.resolveSafeFontFile(context, sbf.customFontPath)?.path ?: ""
-        val safeGlobalFamily = if (sbf.fontFamily == "custom_file" && safeGlobalFontPath.isEmpty()) {
-            "system"
-        } else {
-            sbf.fontFamily
-        }
-        val safeGlobalFontName = if (safeGlobalFontPath.isEmpty()) "" else sbf.customFontName
-        val safeClockOverride = StatusBarFontManager.sanitizeFontSpec(context, sbf.clockFontOverride)
-        val safeBatteryOverride = StatusBarFontManager.sanitizeFontSpec(context, sbf.batteryFontOverride)
-        val safeWeatherOverride = StatusBarFontManager.sanitizeFontSpec(context, sbf.weatherFontOverride)
-        val safeSpeedOverride = StatusBarFontManager.sanitizeFontSpec(context, sbf.networkSpeedFontOverride)
-
-        val cleanedStatusBarFont = sbf.copy(
-            fontFamily = safeGlobalFamily,
-            customFontPath = safeGlobalFontPath,
-            customFontName = safeGlobalFontName,
-            clockFontOverride = safeClockOverride,
-            batteryFontOverride = safeBatteryOverride,
-            weatherFontOverride = safeWeatherOverride,
-            networkSpeedFontOverride = safeSpeedOverride
-        )
-
-        return if (
-            safeLocalPath != hb.localFilePath ||
-            safeFontPath != hb.headerClock.customFontPath ||
-            cleanedStatusBarFont != sbf
-        ) {
+        val withSafeBanner = if (safeLocalPath != hb.localFilePath) {
             parsedRaw.copy(
                 quickSettings = parsedRaw.quickSettings.copy(
-                    headerBanner = hb.copy(
-                        localFilePath = safeLocalPath,
-                        headerClock = hb.headerClock.copy(
-                            customFontPath = safeFontPath,
-                            customFontName = if (safeFontPath.isEmpty()) "" else hb.headerClock.customFontName
-                        )
-                    )
-                ),
-                statusBarFont = cleanedStatusBarFont
+                    headerBanner = hb.copy(localFilePath = safeLocalPath)
+                )
             )
         } else {
             parsedRaw
         }
+        return StatusBarFontManager.sanitizeConfigFonts(context, withSafeBanner)
     }
 
     fun materializeImportConfig(

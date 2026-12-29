@@ -1194,7 +1194,10 @@ class MainActivity : ComponentActivity() {
                         val prev = vm.config.value
                         vm.scheduleConfigSave(next)
                         OverlayRenderBus.updateConfig(next)
-                        if (next.weatherBadge.enabled && (
+                        val manualMissingCity = next.weatherBadge.locationMode == "manual" &&
+                            next.weatherBadge.manualCity.isBlank() &&
+                            next.weatherBadge.latitude == null
+                        if (next.weatherBadge.enabled && !manualMissingCity && (
                                 !prev.weatherBadge.enabled ||
                                     next.weatherBadge.locationMode != prev.weatherBadge.locationMode
                             )
@@ -1525,17 +1528,40 @@ class MainActivity : ComponentActivity() {
                         svgPickerLauncher.launch(arrayOf("image/svg+xml", "text/xml", "*/*"))
                     },
                     onShareText = { filename, text ->
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, filename)
-                            putExtra(Intent.EXTRA_TEXT, text)
+                        vm.runIo {
+                            val res = runCatching {
+                                ConfigShareManager.writeTempRawFile(appCtx, filename, text)
+                            }
+                            vm.postMain {
+                                res.fold(
+                                    onSuccess = { (file, uri) ->
+                                        val mime = if (file.name.endsWith(".json", ignoreCase = true)) {
+                                            "application/json"
+                                        } else {
+                                            "text/plain"
+                                        }
+                                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = mime
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            putExtra(Intent.EXTRA_SUBJECT, file.name)
+                                            clipData = ClipData.newRawUri(file.name, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        startActivity(Intent.createChooser(sendIntent, "Share ${file.name}"))
+                                    },
+                                    onFailure = { err ->
+                                        emitShadeFeedback("Share failed: ${err.message}", false)
+                                    }
+                                )
+                            }
                         }
-                        startActivity(Intent.createChooser(sendIntent, "Share $filename"))
                     },
                     onCopyText = { label, text ->
                         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText(label, text))
-                        vm.setStatusMessage("Copied $label to clipboard.")
+                        val msg = "Copied $label to clipboard."
+                        vm.setStatusMessage(msg)
+                        emitShadeFeedback(msg, true)
                     }
                 )
             }
