@@ -1031,10 +1031,24 @@ internal class FloatingLivePillCardView(
                 if (btn.text?.toString() != action.title) {
                     btn.text = action.title
                 }
+                val lower = action.title.lowercase(Locale.getDefault())
+                val isDestructive = lower.contains("stop") ||
+                    lower.contains("end") ||
+                    lower.contains("cancel") ||
+                    lower.contains("exit") ||
+                    lower.contains("hang") ||
+                    lower.contains("decline") ||
+                    lower.contains("reject")
                 if (useHairlineFooter) {
                     btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     btn.setPadding(dp(10), dp(10), dp(10), dp(4))
-                    btn.setTextColor(primaryFg)
+                    btn.setTextColor(
+                        if (isDestructive) {
+                            if (isLightTheme) Color.parseColor("#DC2626") else Color.parseColor("#F87171")
+                        } else {
+                            primaryFg
+                        }
+                    )
                     if (actionBtnBgColors[idx] != Color.TRANSPARENT) {
                         actionBtnBgColors[idx] = Color.TRANSPARENT
                         btn.background = null
@@ -1042,12 +1056,6 @@ internal class FloatingLivePillCardView(
                 } else {
                     btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     btn.setPadding(dp(12), dp(9), dp(12), dp(9))
-                    val lower = action.title.lowercase()
-                    val isDestructive = lower.contains("stop") ||
-                        lower.contains("end") ||
-                        lower.contains("cancel") ||
-                        lower.contains("exit") ||
-                        lower.contains("hang")
                     val isPrimary = idx == 0 || isDestructive
                     val btnBg = when {
                         isDestructive -> Color.parseColor("#DC2626")

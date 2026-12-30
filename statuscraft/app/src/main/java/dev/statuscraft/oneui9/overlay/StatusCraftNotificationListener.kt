@@ -1,5 +1,6 @@
 package dev.statuscraft.oneui9.overlay
 
+import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
@@ -7,8 +8,11 @@ import android.app.PendingIntent
 import android.app.Person
 import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentSender
 import android.content.SharedPreferences
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -385,6 +389,93 @@ class StatusCraftNotificationListener : NotificationListenerService() {
                 low == "com.android.phone"
         }
 
+        private enum class CallActionRole {
+            ANSWER,
+            DECLINE,
+            END_CALL,
+            SPEAKER,
+            MUTE,
+            HOLD,
+            OTHER
+        }
+
+        @SuppressLint("DiscouragedApi")
+        private fun lookupRemoteViewsPendingIntentTagId(): Int = try {
+            Resources.getSystem().getIdentifier("pending_intent_tag", "id", "android")
+        } catch (_: Throwable) {
+            0
+        }
+
+        private val remoteViewsPendingIntentTagId: Int by lazy {
+            lookupRemoteViewsPendingIntentTagId()
+        }
+
+        private fun isActivityPendingIntent(pi: PendingIntent): Boolean = try {
+            pi.isActivity
+        } catch (_: Throwable) {
+            false
+        }
+
+        private fun classifyCallActionRole(label: String, viewIdName: String = ""): CallActionRole {
+            val low = label.trim().lowercase(Locale.getDefault())
+            val idLow = viewIdName.trim().lowercase(Locale.getDefault())
+            val idHasDecline = idLow.contains("decline") || idLow.contains("reject")
+            if (low.contains("answer") || low.contains("accept") ||
+                low.contains("pick up") || low.contains("pickup") ||
+                low.contains("responder") || low.contains("contestar") ||
+                low.contains("répondre") || low.contains("annehmen") ||
+                low.contains("atender") ||
+                (!idHasDecline && (idLow.contains("answer") || idLow.contains("accept")))
+            ) {
+                return CallActionRole.ANSWER
+            }
+            if (low.contains("decline") || low.contains("reject") ||
+                low.contains("rechazar") || low.contains("refuser") ||
+                low.contains("ablehnen") || low.contains("recusar") ||
+                idHasDecline
+            ) {
+                return CallActionRole.DECLINE
+            }
+            if (low.contains("hang up") || low.contains("hangup") ||
+                low.contains("end call") || low.contains("disconnect") ||
+                low == "end" || low.startsWith("end ") || low.endsWith(" end") ||
+                low.contains("colgar") || low.contains("raccrocher") ||
+                low.contains("auflegen") || low.contains("desligar") ||
+                idLow.contains("end_call") || idLow.contains("endcall") ||
+                idLow.contains("hang_up") || idLow.contains("hangup") ||
+                idLow.contains("disconnect") || idLow.contains("btn_end") ||
+                idLow.contains("noti_end")
+            ) {
+                return CallActionRole.END_CALL
+            }
+            if (low.contains("speaker") || low.contains("audio") ||
+                low.contains("bluetooth") || low.contains("altavoz") ||
+                low.contains("haut-parleur") || low.contains("lautsprecher") ||
+                idLow.contains("speaker") || idLow.contains("bluetooth")
+            ) {
+                return CallActionRole.SPEAKER
+            }
+            if (low.contains("mute") || low.contains("unmute") ||
+                low.contains("silenciar") || low.contains("muet") ||
+                low.contains("stumm") || idLow.contains("mute")
+            ) {
+                return CallActionRole.MUTE
+            }
+            if (low.contains("hold") || low.contains("resume") ||
+                low.contains("unhold") || low.contains("espera") ||
+                low.contains("halten") || idLow.contains("hold")
+            ) {
+                return CallActionRole.HOLD
+            }
+            return CallActionRole.OTHER
+        }
+
+        private val ACTION_PHONE_OR_NUMERIC_REGEX = Regex("""^[\d\s()+-]{4,}$""")
+        private val ACTION_CLOCK_TEXT_REGEX = Regex("""^\d{1,2}:\d{2}(:\d{2})?(\s*[APap][Mm])?$""")
+
+        private fun isDestructiveCallRole(role: CallActionRole): Boolean =
+            role == CallActionRole.END_CALL || role == CallActionRole.DECLINE
+
         private fun isSafeToLaunchPendingIntentForPill(
             pi: PendingIntent,
             isSports: Boolean,
@@ -527,20 +618,79 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         ): Boolean {
             val svc = instanceRef?.get()
             var targetPi: PendingIntent = action.intent
+            var liveSbn: StatusBarNotification? = null
+            var liveActions: List<LivePillAction>? = null
+            val tappedRole = classifyCallActionRole(action.title)
+            val tappedIsDestructive = isDestructiveCallRole(tappedRole)
             if (svc != null && pillKey.isNotBlank()) {
                 try {
-                    val liveNotif = svc.activeNotifications?.firstOrNull { it.key == pillKey }?.notification
-                    val liveActions = liveNotif?.let { svc.extractLivePillActions(it) }
+                    liveSbn = svc.activeNotifications?.firstOrNull { it.key == pillKey }
+                    val liveNotif = liveSbn?.notification
+                    val livePkg = liveSbn?.packageName.orEmpty()
+                    liveActions = liveNotif?.let { svc.extractLivePillActions(livePkg, it) }
                     if (!liveActions.isNullOrEmpty()) {
-                        val matched = liveActions.firstOrNull { a ->
+                        val exact = liveActions.firstOrNull { a ->
                             a.title.trim().equals(action.title.trim(), ignoreCase = true)
-                        } ?: liveActions.getOrNull(actionIndex)
-                        matched?.intent?.let { targetPi = it }
+                        }
+                        val roleMatched = if (exact == null && tappedRole != CallActionRole.OTHER) {
+                            liveActions.firstOrNull { a ->
+                                val candRole = classifyCallActionRole(a.title)
+                                candRole == tappedRole &&
+                                    (tappedIsDestructive || !isDestructiveCallRole(candRole))
+                            }
+                        } else {
+                            null
+                        }
+                        val idxMatched = if (exact == null && roleMatched == null) {
+                            liveActions.getOrNull(actionIndex)?.takeIf { a ->
+                                tappedIsDestructive || !isDestructiveCallRole(classifyCallActionRole(a.title))
+                            }
+                        } else {
+                            null
+                        }
+                        (exact ?: roleMatched ?: idxMatched)?.intent?.let { targetPi = it }
                     }
                 } catch (_: Throwable) {
                 }
             }
+
+            val liveNotif = liveSbn?.notification
+            val isCallContext = liveSbn != null && (
+                liveNotif?.category?.equals(Notification.CATEGORY_CALL, ignoreCase = true) == true ||
+                    isDialerPackage(liveSbn.packageName)
+                )
+
+            // Layer C last-resort safety net: if Samsung's CallStyle hangUpIntent is an Activity
+            // PendingIntent identical to contentIntent, try clicking the real RemoteViews End Call
+            // button inside a safe ContextWrapper before ever launching InCallActivity.
+            if (svc != null && liveSbn != null && liveNotif != null &&
+                tappedRole == CallActionRole.END_CALL &&
+                isActivityPendingIntent(targetPi) &&
+                liveNotif.contentIntent != null &&
+                targetPi == liveNotif.contentIntent
+            ) {
+                val clickedFallback = svc.tryClickRemoteViewsCallActionFallback(
+                    pkg = liveSbn.packageName.orEmpty(),
+                    notif = liveNotif,
+                    targetRole = CallActionRole.END_CALL
+                )
+                if (clickedFallback) {
+                    Log.i(
+                        "StatusCraftCallPill",
+                        "trigger title=${action.title} viaRemoteViewsClick=true actions=${liveActions?.map { it.title }}"
+                    )
+                    svc.scheduleRefresh(150L)
+                    return true
+                }
+            }
+
             val sent = sendPendingIntentAllowingBal(context, targetPi)
+            if (isCallContext) {
+                Log.i(
+                    "StatusCraftCallPill",
+                    "trigger title=${action.title} isActivity=${isActivityPendingIntent(targetPi)} sent=$sent actions=${liveActions?.map { it.title }}"
+                )
+            }
             if (sent) {
                 svc?.scheduleRefresh(150L)
             }
@@ -6177,44 +6327,634 @@ class StatusCraftNotificationListener : NotificationListenerService() {
         return LivePillCategory.GENERIC
     }
 
-    private fun extractLivePillActions(notif: Notification): List<LivePillAction> {
-        val result = ArrayList<LivePillAction>(3)
-        val seenTitles = HashSet<String>(4)
+    private data class ExtractedPillActionCandidate(
+        val title: String,
+        val intent: PendingIntent,
+        val isActivity: Boolean,
+        val isSameAsContentIntent: Boolean,
+        val fromRemoteViews: Boolean,
+        val callRole: CallActionRole
+    )
 
-        fun addIfValid(title: String, pi: PendingIntent?) {
-            if (pi == null || result.size >= 3) return
-            val clean = title.trim()
-            if (clean.isBlank()) return
-            val key = clean.lowercase()
-            if (seenTitles.add(key)) {
-                result.add(LivePillAction(title = clean, intent = pi))
+    private fun getReflectFieldAny(obj: Any, fieldName: String): Any? {
+        var cls: Class<*>? = obj.javaClass
+        while (cls != null) {
+            try {
+                val f = cls.getDeclaredField(fieldName)
+                f.isAccessible = true
+                return f.get(obj)
+            } catch (_: NoSuchFieldException) {
+                cls = cls.superclass
+            } catch (_: Throwable) {
+                return null
             }
         }
+        return null
+    }
 
+    private fun inferActionLabelFromViewId(viewIdName: String, isCall: Boolean): String {
+        val low = viewIdName.trim().lowercase(Locale.getDefault())
+        if (low.isEmpty()) return ""
+        return when {
+            low.contains("decline") || low.contains("reject") -> "Decline"
+            low.contains("answer") || low.contains("accept") -> "Answer"
+            low.contains("end") || low.contains("hang") || low.contains("disconnect") ->
+                if (isCall) "End call" else "End"
+            low.contains("speaker") -> "Speaker"
+            low.contains("mute") -> "Mute"
+            low.contains("resume") || low.contains("unhold") -> "Resume"
+            low.contains("hold") -> "Hold"
+            low.contains("bluetooth") -> "Bluetooth"
+            low.contains("pause") -> "Pause"
+            low.contains("stop") -> "Stop"
+            low.contains("reset") -> "Reset"
+            low.contains("cancel") -> "Cancel"
+            low.contains("lap") -> "Lap"
+            else -> ""
+        }
+    }
+
+    private fun normalizeRemoteViewsActionLabel(
+        raw: String,
+        viewIdName: String,
+        isCall: Boolean
+    ): String {
+        var candidate = raw.trim()
+        if (candidate.contains(',')) {
+            val parts = candidate.split(',')
+            if (parts.size >= 2) {
+                val tail = parts.subList(1, parts.size).joinToString(",").trim()
+                    .lowercase(Locale.getDefault())
+                val looksLikeTalkBackSuffix = tail == "button" ||
+                    tail == "on" ||
+                    tail == "off" ||
+                    tail == "selected" ||
+                    tail == "not selected" ||
+                    tail == "checked" ||
+                    tail == "unchecked" ||
+                    tail == "switch" ||
+                    tail == "toggle" ||
+                    tail == "disabled" ||
+                    tail == "enabled" ||
+                    tail.contains("double tap")
+                if (looksLikeTalkBackSuffix) {
+                    candidate = parts[0].trim()
+                }
+            }
+        }
+        val rejected = candidate.isBlank() ||
+            candidate.length > 40 ||
+            ACTION_PHONE_OR_NUMERIC_REGEX.matches(candidate) ||
+            ACTION_CLOCK_TEXT_REGEX.matches(candidate) ||
+            isPlaceholderOngoingText(candidate)
+        if (!rejected) {
+            return candidate
+        }
+        return inferActionLabelFromViewId(viewIdName, isCall)
+    }
+
+    private fun collectNotificationRemoteViews(notif: Notification): List<RemoteViews> {
+        val views = mutableListOf<RemoteViews>()
+        fun addRv(rv: RemoteViews?) {
+            if (rv != null && views.none { it === rv }) {
+                views.add(rv)
+            }
+        }
+        @Suppress("DEPRECATION")
+        addRv(notif.bigContentView)
+        @Suppress("DEPRECATION")
+        addRv(notif.contentView)
+        @Suppress("DEPRECATION")
+        addRv(notif.headsUpContentView)
         val extras = notif.extras
         if (extras != null) {
-            fun getExtraPendingIntent(key: String): PendingIntent? = try {
+            val preferredRvKeys = listOf(
+                "android.ongoingActivityNoti.nowbarExpandedRemoteView",
+                "android.ongoingActivityNoti.nowbarRemoteView",
+                "android.ongoingActivityNoti.expandedChipView",
+                "android.ongoingActivityNoti.chipRemoteView",
+                "android.ongoingActivityNoti.chipView",
+                "android.ongoingActivityNoti.remoteView"
+            )
+            for (k in preferredRvKeys) {
+                val rv = try {
+                    extras.getParcelable(k, RemoteViews::class.java)
+                } catch (_: Throwable) {
+                    null
+                }
+                addRv(rv)
+            }
+            for (k in extras.keySet()) {
+                if (preferredRvKeys.contains(k)) continue
                 @Suppress("DEPRECATION")
-                extras.getParcelable(key) as? PendingIntent
+                val v = try {
+                    extras.get(k)
+                } catch (_: Throwable) {
+                    null
+                }
+                when (v) {
+                    is RemoteViews -> addRv(v)
+                    is Bundle -> {
+                        for (subKey in v.keySet()) {
+                            @Suppress("DEPRECATION")
+                            val subVal = try {
+                                v.get(subKey)
+                            } catch (_: Throwable) {
+                                null
+                            }
+                            if (subVal is RemoteViews) addRv(subVal)
+                        }
+                    }
+                }
+            }
+        }
+        return views
+    }
+
+    private fun inflateRemoteViewsForActions(
+        pkg: String,
+        rv: RemoteViews,
+        overrideStartIntentSenderToService: Boolean = false
+    ): Pair<Context, View>? {
+        val pkgCtx = getCachedPackageContext(pkg)
+        val pkgThemeRes = try {
+            pkgCtx.applicationInfo?.theme ?: 0
+        } catch (_: Throwable) {
+            0
+        }
+        val candidateContexts = buildList {
+            add(ContextThemeWrapper(pkgCtx, android.R.style.Theme_DeviceDefault_DayNight))
+            if (pkgThemeRes != 0) {
+                add(ContextThemeWrapper(pkgCtx, pkgThemeRes))
+            }
+            add(pkgCtx)
+            add(
+                ContextThemeWrapper(
+                    this@StatusCraftNotificationListener,
+                    android.R.style.Theme_DeviceDefault_DayNight
+                )
+            )
+        }
+        for (rawCtx in candidateContexts) {
+            val ctx = if (overrideStartIntentSenderToService) {
+                object : ContextWrapper(rawCtx) {
+                    override fun startIntentSender(
+                        intent: IntentSender?,
+                        fillInIntent: Intent?,
+                        flagsMask: Int,
+                        flagsValues: Int,
+                        extraFlags: Int
+                    ) {
+                        this@StatusCraftNotificationListener.startIntentSender(
+                            intent,
+                            fillInIntent,
+                            flagsMask,
+                            flagsValues,
+                            extraFlags
+                        )
+                    }
+
+                    override fun startIntentSender(
+                        intent: IntentSender?,
+                        fillInIntent: Intent?,
+                        flagsMask: Int,
+                        flagsValues: Int,
+                        extraFlags: Int,
+                        options: Bundle?
+                    ) {
+                        this@StatusCraftNotificationListener.startIntentSender(
+                            intent,
+                            fillInIntent,
+                            flagsMask,
+                            flagsValues,
+                            extraFlags,
+                            options
+                        )
+                    }
+                }
+            } else {
+                rawCtx
+            }
+            val inflated = try {
+                rv.apply(ctx, FrameLayout(ctx))
             } catch (_: Throwable) {
                 null
             }
-            addIfValid("Answer", getExtraPendingIntent("android.answerIntent"))
-            addIfValid("Decline", getExtraPendingIntent("android.declineIntent"))
-            addIfValid("Hang up", getExtraPendingIntent("android.hangUpIntent"))
+            if (inflated != null) {
+                return pkgCtx to inflated
+            }
         }
+        return null
+    }
+
+    private fun stopAllChronometers(view: View) {
+        if (view is Chronometer) {
+            try {
+                view.stop()
+            } catch (_: Throwable) {
+            }
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                stopAllChronometers(view.getChildAt(i))
+            }
+        }
+    }
+
+    private fun resolveActionLabelFromInflatedView(
+        pkgCtx: Context,
+        view: View,
+        viewIdName: String,
+        isCallNotif: Boolean
+    ): String {
+        fun findDescendantText(node: View, depth: Int): String {
+            if (depth > 4 || node.visibility != View.VISIBLE) return ""
+            if (node is TextView && node !is Chronometer && node.javaClass.name != "android.widget.DateTimeView") {
+                val clean = normalizeRemoteViewsActionLabel(node.text?.toString().orEmpty(), "", isCallNotif)
+                if (clean.isNotBlank()) return clean
+            }
+            if (node is ViewGroup) {
+                for (i in 0 until node.childCount) {
+                    val found = findDescendantText(node.getChildAt(i), depth + 1)
+                    if (found.isNotBlank()) return found
+                }
+            }
+            return ""
+        }
+
+        fun findDescendantDescription(node: View, depth: Int): String {
+            if (depth > 4 || node.visibility != View.VISIBLE) return ""
+            val clean = normalizeRemoteViewsActionLabel(node.contentDescription?.toString().orEmpty(), "", isCallNotif)
+            if (clean.isNotBlank()) return clean
+            if (node is ViewGroup) {
+                for (i in 0 until node.childCount) {
+                    val found = findDescendantDescription(node.getChildAt(i), depth + 1)
+                    if (found.isNotBlank()) return found
+                }
+            }
+            return ""
+        }
+
+        if (view is TextView && view !is Chronometer && view.javaClass.name != "android.widget.DateTimeView") {
+            val direct = normalizeRemoteViewsActionLabel(view.text?.toString().orEmpty(), "", isCallNotif)
+            if (direct.isNotBlank()) return direct
+        }
+        val directDesc = normalizeRemoteViewsActionLabel(view.contentDescription?.toString().orEmpty(), "", isCallNotif)
+        if (directDesc.isNotBlank()) return directDesc
+        if (view is ViewGroup) {
+            val descText = findDescendantText(view, 1)
+            if (descText.isNotBlank()) return descText
+            val descCd = findDescendantDescription(view, 1)
+            if (descCd.isNotBlank()) return descCd
+        }
+        return inferActionLabelFromViewId(viewIdName, isCallNotif)
+    }
+
+    private fun extractRemoteViewsClickableActions(
+        pkg: String,
+        notif: Notification,
+        isCallNotif: Boolean
+    ): List<ExtractedPillActionCandidate> {
+        val result = mutableListOf<ExtractedPillActionCandidate>()
+        val seenPis = mutableListOf<PendingIntent>()
+        val tagId = remoteViewsPendingIntentTagId
+        val contentPi = notif.contentIntent
+
+        fun addCandidate(title: String, pi: PendingIntent, viewIdName: String) {
+            if (title.isBlank() || seenPis.any { it == pi }) return
+            seenPis.add(pi)
+            result.add(
+                ExtractedPillActionCandidate(
+                    title = title,
+                    intent = pi,
+                    isActivity = false,
+                    isSameAsContentIntent = false,
+                    fromRemoteViews = true,
+                    callRole = if (isCallNotif) classifyCallActionRole(title, viewIdName) else CallActionRole.OTHER
+                )
+            )
+        }
+
+        val rvs = collectNotificationRemoteViews(notif)
+        for (rv in rvs) {
+            val countBeforeRv = result.size
+            // Layer A: public API inflation reading android:id/pending_intent_tag
+            if (tagId != 0) {
+                val inflatedPair = inflateRemoteViewsForActions(pkg, rv, overrideStartIntentSenderToService = false)
+                if (inflatedPair != null) {
+                    val (pkgCtx, inflated) = inflatedPair
+                    stopAllChronometers(inflated)
+                    fun traverse(view: View) {
+                        if (view.visibility != View.VISIBLE) return
+                        val taggedPi = view.getTag(tagId) as? PendingIntent
+                        val isValidNonActivityAction = taggedPi != null &&
+                            view.isEnabled &&
+                            !isActivityPendingIntent(taggedPi) &&
+                            (contentPi == null || taggedPi != contentPi)
+                        if (isValidNonActivityAction) {
+                            val viewIdName = resolveResourceEntryNameSafe(pkgCtx, view.id)
+                            val label = resolveActionLabelFromInflatedView(pkgCtx, view, viewIdName, isCallNotif)
+                            if (label.isNotBlank()) {
+                                addCandidate(label, taggedPi!!, viewIdName)
+                                return
+                            }
+                        }
+                        if (view is ViewGroup) {
+                            for (i in 0 until view.childCount) {
+                                traverse(view.getChildAt(i))
+                            }
+                        }
+                    }
+                    try {
+                        traverse(inflated)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+
+            // Layer B: reflection fallback on RemoteViews.mActions (only if Layer A found 0 actions for this rv)
+            if (result.size == countBeforeRv) {
+                try {
+                    val pkgCtx = getCachedPackageContext(pkg)
+                    val actions = getReflectFieldAny(rv, "mActions") as? List<*>
+                    if (actions != null) {
+                        val textByViewId = HashMap<Int, String>()
+                        val descByViewId = HashMap<Int, String>()
+                        val visByViewId = HashMap<Int, Int>()
+                        val enabledByViewId = HashMap<Int, Boolean>()
+                        for (action in actions) {
+                            if (action == null) continue
+                            val vid = (getReflectFieldAny(action, "viewId") as? Int)
+                                ?: (getReflectFieldAny(action, "mViewId") as? Int)
+                                ?: 0
+                            if (vid == 0) continue
+                            val m = (getReflectFieldAny(action, "methodName") as? String)
+                                ?.lowercase(Locale.getDefault())
+                                .orEmpty()
+                            val v = getReflectFieldAny(action, "value")
+                            when (m) {
+                                "settext" -> (v as? CharSequence)?.toString()?.trim()?.let {
+                                    if (it.isNotBlank()) textByViewId[vid] = it
+                                }
+                                "setcontentdescription" -> (v as? CharSequence)?.toString()?.trim()?.let {
+                                    if (it.isNotBlank()) descByViewId[vid] = it
+                                }
+                                "setvisibility" -> (v as? Int)?.let { visByViewId[vid] = it }
+                                "setenabled" -> (v as? Boolean)?.let { enabledByViewId[vid] = it }
+                            }
+                        }
+                        for (action in actions) {
+                            if (action == null) continue
+                            val vid = (getReflectFieldAny(action, "viewId") as? Int)
+                                ?: (getReflectFieldAny(action, "mViewId") as? Int)
+                                ?: 0
+                            val response = getReflectFieldAny(action, "mResponse")
+                                ?: getReflectFieldAny(action, "response")
+                            val pi = (getReflectFieldAny(action, "pendingIntent") as? PendingIntent)
+                                ?: (getReflectFieldAny(action, "mPendingIntent") as? PendingIntent)
+                                ?: response?.let { getReflectFieldAny(it, "mPendingIntent") as? PendingIntent }
+                                ?: response?.let { getReflectFieldAny(it, "pendingIntent") as? PendingIntent }
+                                ?: continue
+                            val vis = visByViewId[vid]
+                            if (vis != null && vis != View.VISIBLE) continue
+                            if (enabledByViewId[vid] == false) continue
+                            if (isActivityPendingIntent(pi)) continue
+                            if (contentPi != null && pi == contentPi) continue
+                            val viewIdName = resolveResourceEntryNameSafe(pkgCtx, vid)
+                            val rawLabel = textByViewId[vid] ?: descByViewId[vid].orEmpty()
+                            val label = normalizeRemoteViewsActionLabel(rawLabel, viewIdName, isCallNotif)
+                            if (label.isNotBlank()) {
+                                addCandidate(label, pi, viewIdName)
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        return result
+    }
+
+    private fun tryClickRemoteViewsCallActionFallback(
+        pkg: String,
+        notif: Notification,
+        targetRole: CallActionRole
+    ): Boolean {
+        val tagId = remoteViewsPendingIntentTagId
+        val contentPi = notif.contentIntent
+        for (rv in collectNotificationRemoteViews(notif)) {
+            val inflatedPair = inflateRemoteViewsForActions(
+                pkg = pkg,
+                rv = rv,
+                overrideStartIntentSenderToService = true
+            ) ?: continue
+            val (pkgCtx, inflated) = inflatedPair
+            stopAllChronometers(inflated)
+            var targetView: View? = null
+            fun findTarget(view: View) {
+                if (targetView != null || view.visibility != View.VISIBLE) return
+                if (view.isEnabled && view.hasOnClickListeners()) {
+                    val taggedPi = if (tagId != 0) view.getTag(tagId) as? PendingIntent else null
+                    val safeTag = taggedPi == null ||
+                        (!isActivityPendingIntent(taggedPi) && (contentPi == null || taggedPi != contentPi))
+                    if (safeTag) {
+                        val viewIdName = resolveResourceEntryNameSafe(pkgCtx, view.id)
+                        val label = resolveActionLabelFromInflatedView(pkgCtx, view, viewIdName, isCallNotif = true)
+                        if (classifyCallActionRole(label, viewIdName) == targetRole) {
+                            targetView = view
+                            return
+                        }
+                    }
+                }
+                if (view is ViewGroup) {
+                    for (i in 0 until view.childCount) {
+                        findTarget(view.getChildAt(i))
+                    }
+                }
+            }
+            try {
+                findTarget(inflated)
+                val clickable = targetView
+                if (clickable != null && clickable.performClick()) {
+                    return true
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return false
+    }
+
+    private fun extractLivePillActions(
+        pkg: String,
+        notif: Notification,
+        isSports: Boolean = false,
+        isMedia: Boolean = false
+    ): List<LivePillAction> {
+        val extras = notif.extras
+        val answerPi = extras?.let { getExtraPendingIntent(it, Notification.EXTRA_ANSWER_INTENT) }
+        val declinePi = extras?.let { getExtraPendingIntent(it, Notification.EXTRA_DECLINE_INTENT) }
+        val hangUpPi = extras?.let { getExtraPendingIntent(it, Notification.EXTRA_HANG_UP_INTENT) }
+        val callTypeKey = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            Notification.EXTRA_CALL_TYPE
+        } else {
+            "android.callType"
+        }
+        val callType = extras?.getInt(callTypeKey, 0) ?: 0
+        val isCallNotif = notif.category.equals(Notification.CATEGORY_CALL, ignoreCase = true) ||
+            isDialerPackage(pkg) ||
+            callType != 0 ||
+            answerPi != null ||
+            declinePi != null ||
+            hangUpPi != null
+        val contentPi = notif.contentIntent
+
+        val candidates = mutableListOf<ExtractedPillActionCandidate>()
+
+        fun mergeCandidate(cand: ExtractedPillActionCandidate) {
+            val clean = cand.title.trim()
+            if (clean.isBlank()) return
+            val norm = cand.copy(title = clean)
+            val normTitleKey = clean.lowercase(Locale.getDefault())
+
+            val piIdx = candidates.indexOfFirst { it.intent == norm.intent }
+            if (piIdx >= 0) {
+                val existing = candidates[piIdx]
+                val preferNew = (existing.isActivity && !norm.isActivity) ||
+                    (existing.callRole == CallActionRole.OTHER && norm.callRole != CallActionRole.OTHER) ||
+                    (existing.title.length > norm.title.length && norm.title.length >= 3 && !existing.fromRemoteViews && norm.fromRemoteViews)
+                if (preferNew) {
+                    candidates[piIdx] = norm
+                }
+                return
+            }
+
+            val matchIdx = candidates.indexOfFirst { existing ->
+                existing.title.trim().lowercase(Locale.getDefault()) == normTitleKey ||
+                    (isCallNotif && norm.callRole != CallActionRole.OTHER && existing.callRole == norm.callRole)
+            }
+            if (matchIdx >= 0) {
+                val existing = candidates[matchIdx]
+                if ((existing.isActivity && !norm.isActivity) ||
+                    (existing.isActivity == norm.isActivity && existing.isSameAsContentIntent && !norm.isSameAsContentIntent)
+                ) {
+                    candidates[matchIdx] = norm
+                }
+                return
+            }
+            candidates.add(norm)
+        }
+
+        fun addStandard(title: String, pi: PendingIntent?) {
+            if (pi == null) return
+            val clean = title.trim()
+            if (clean.isBlank()) return
+            val isAct = isActivityPendingIntent(pi)
+            val sameAsContent = contentPi != null && pi == contentPi
+            mergeCandidate(
+                ExtractedPillActionCandidate(
+                    title = clean,
+                    intent = pi,
+                    isActivity = isAct,
+                    isSameAsContentIntent = sameAsContent,
+                    fromRemoteViews = false,
+                    callRole = if (isCallNotif) classifyCallActionRole(clean) else CallActionRole.OTHER
+                )
+            )
+        }
+
+        addStandard("Answer", answerPi)
+        addStandard("Decline", declinePi)
+        addStandard("Hang up", hangUpPi)
 
         val raw = notif.actions
         if (raw != null) {
             for (a in raw) {
-                if (result.size >= 3) break
                 val pi = a?.actionIntent ?: continue
                 if (!a.remoteInputs.isNullOrEmpty()) continue
                 val label = a.title?.toString()?.trim().orEmpty()
-                addIfValid(label, pi)
+                addStandard(label, pi)
             }
         }
-        return result
+
+        @Suppress("DEPRECATION")
+        val hasCustomRv = notif.bigContentView != null ||
+            notif.contentView != null ||
+            notif.headsUpContentView != null ||
+            hasSamsungNowBarExtras(extras)
+        val shouldScanRv = !isSports && !isMedia && hasCustomRv && (
+            (isCallNotif && (
+                isDedicatedInCallUiPackage(pkg) ||
+                    candidates.none {
+                        !it.isActivity && (it.callRole == CallActionRole.END_CALL || it.callRole == CallActionRole.DECLINE)
+                    }
+                )) ||
+                (!isCallNotif && candidates.none { !it.isActivity })
+            )
+        if (shouldScanRv) {
+            val rvCandidates = extractRemoteViewsClickableActions(pkg, notif, isCallNotif)
+            for (c in rvCandidates) {
+                mergeCandidate(c)
+            }
+        }
+
+        if (!isCallNotif) {
+            return candidates.take(3).map { LivePillAction(title = it.title, intent = it.intent) }
+        }
+
+        val hasRealEndOrDecline = candidates.any {
+            !it.isActivity && (it.callRole == CallActionRole.END_CALL || it.callRole == CallActionRole.DECLINE)
+        }
+        val filtered = if (hasRealEndOrDecline) {
+            candidates.filterNot {
+                it.isActivity && it.isSameAsContentIntent &&
+                    (it.callRole == CallActionRole.END_CALL || it.callRole == CallActionRole.DECLINE)
+            }
+        } else {
+            candidates
+        }
+
+        val answerCand = filtered.firstOrNull { it.callRole == CallActionRole.ANSWER }
+        val ordered = mutableListOf<ExtractedPillActionCandidate>()
+        if (answerCand != null) {
+            ordered.add(answerCand)
+            val declineOrEnd = filtered.firstOrNull {
+                it !== answerCand && (it.callRole == CallActionRole.DECLINE || it.callRole == CallActionRole.END_CALL)
+            }
+            if (declineOrEnd != null) ordered.add(declineOrEnd)
+            val extra = filtered.firstOrNull {
+                it !== answerCand && it !== declineOrEnd && !it.isActivity
+            }
+            if (extra != null) ordered.add(extra)
+        } else {
+            val bestEnd = filtered
+                .filter { it.callRole == CallActionRole.END_CALL || it.callRole == CallActionRole.DECLINE }
+                .sortedWith(
+                    compareBy<ExtractedPillActionCandidate> { it.callRole != CallActionRole.END_CALL }
+                        .thenBy { it.isActivity }
+                        .thenBy { it.isSameAsContentIntent }
+                )
+                .firstOrNull()
+            fun roleRank(role: CallActionRole): Int = when (role) {
+                CallActionRole.SPEAKER -> 0
+                CallActionRole.MUTE -> 1
+                CallActionRole.HOLD -> 2
+                else -> 3
+            }
+            val prefix = filtered
+                .filter {
+                    it !== bestEnd &&
+                        it.callRole != CallActionRole.END_CALL &&
+                        it.callRole != CallActionRole.DECLINE &&
+                        !(it.isActivity && it.isSameAsContentIntent)
+                }
+                .sortedBy { roleRank(it.callRole) }
+                .take(if (bestEnd != null) 2 else 3)
+            ordered.addAll(prefix)
+            if (bestEnd != null) {
+                ordered.add(bestEnd)
+            }
+        }
+        return ordered.take(3).map { LivePillAction(title = it.title, intent = it.intent) }
     }
 
     private fun buildLiveNotificationPill(
@@ -6562,7 +7302,7 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             null
         }
         val resolvedClickPi = resolveBestClickPendingIntent(notif, extras, sessionPi, pkg)
-        val actions = extractLivePillActions(notif)
+        val actions = extractLivePillActions(pkg, notif, isSports = isSports, isMedia = isMedia)
         val stableKey = sbn.key?.takeIf { it.isNotBlank() } ?: "$pkg:${sbn.id}"
 
         // For Samsung Now Bar / AlwaysOnDisplay sports proxies, never surface the AOD phone-clock
@@ -6703,7 +7443,9 @@ class StatusCraftNotificationListener : NotificationListenerService() {
             },
             contentIntent = sessionPi ?: notifPi,
             actions = if (matchingIsMediaNotif) {
-                matchingSbn?.notification?.let { extractLivePillActions(it) } ?: emptyList()
+                matchingSbn?.let {
+                    extractLivePillActions(it.packageName.orEmpty(), it.notification, isMedia = true)
+                } ?: emptyList()
             } else {
                 emptyList()
             },
