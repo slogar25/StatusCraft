@@ -113,6 +113,7 @@ internal class DynamicIslandAlertView(
     private var currentConfig: DynamicIslandConfig = DynamicIslandConfig()
     private var currentRedacted: Boolean = false
     private var currentQueuedCount: Int = 0
+    private var currentCutoutSafeTopPx: Int = 0
     private var boundActions: List<IslandAlertAction> = emptyList()
     private val islandSpringOut = PathInterpolator(0.20f, 1.18f, 0.34f, 1.0f)
     private val islandCollapseIn = PathInterpolator(0.42f, 0.0f, 0.84f, 0.24f)
@@ -644,12 +645,14 @@ internal class DynamicIslandAlertView(
         cfg: DynamicIslandConfig,
         redactSensitiveContent: Boolean,
         resetExpansion: Boolean = true,
-        queuedCount: Int = 0
+        queuedCount: Int = 0,
+        cutoutSafeTopPx: Int = 0
     ) {
         currentAlert = alert
         currentConfig = cfg
         currentRedacted = redactSensitiveContent
         currentQueuedCount = queuedCount.coerceAtLeast(0)
+        currentCutoutSafeTopPx = cutoutSafeTopPx.coerceIn(0, dp(48))
         if (resetExpansion) {
             expandedByUser = false
             closeQuickReplyBar(restoreActions = false)
@@ -975,20 +978,21 @@ internal class DynamicIslandAlertView(
         }
 
         val heightScale = cfg.heightScale.coerceIn(0.85f, 1.60f)
+        val cutoutExtraTop = if (cfg.alertPosition == "over_cutout") currentCutoutSafeTopPx.coerceIn(0, dp(48)) else 0
         val padHCompact = dp(12)
         val padVCompact = (dp(9) * heightScale).toInt().coerceIn(dp(7), dp(22))
         val padHDetailed = dp(15)
         val padVTop = (dp(12) * heightScale).toInt().coerceIn(dp(9), dp(26))
         val padVBot = (dp(10) * heightScale).toInt().coerceIn(dp(8), dp(24))
         when {
-            alert.isSystemEvent -> islandCapsule.setPadding(padHCompact, padVCompact, padHCompact, padVCompact)
-            isCompact -> islandCapsule.setPadding(padHCompact, padVCompact, padHCompact, padVCompact)
-            else -> islandCapsule.setPadding(padHDetailed, padVTop, padHDetailed, padVBot)
+            alert.isSystemEvent -> islandCapsule.setPadding(padHCompact, padVCompact + cutoutExtraTop, padHCompact, padVCompact)
+            isCompact -> islandCapsule.setPadding(padHCompact, padVCompact + cutoutExtraTop, padHCompact, padVCompact)
+            else -> islandCapsule.setPadding(padHDetailed, padVTop + cutoutExtraTop, padHDetailed, padVBot)
         }
         islandCapsule.minimumHeight = if (alert.isSystemEvent || isCompact) {
-            (dp(48) * heightScale).toInt().coerceIn(dp(42), dp(82))
+            (dp(48) * heightScale).toInt().coerceIn(dp(42), dp(82)) + cutoutExtraTop
         } else {
-            (dp(64) * heightScale).toInt().coerceIn(dp(56), dp(112))
+            (dp(64) * heightScale).toInt().coerceIn(dp(56), dp(112)) + cutoutExtraTop
         }
     }
 

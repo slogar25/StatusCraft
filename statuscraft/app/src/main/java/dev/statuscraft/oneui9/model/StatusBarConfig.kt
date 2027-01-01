@@ -783,6 +783,7 @@ data class DynamicIslandConfig(
     val mode: String = "hybrid_alerts", // "hybrid_alerts" | "full_island"
     val visualStyle: String = "oled_seamless", // "oled_seamless" | "oneui_frosted" | "app_tinted" | "m3_expressive"
     val alertLayout: String = "detailed_card", // "compact_brief" | "detailed_card"
+    val alertPosition: String = "below_cutout", // "below_cutout" | "over_cutout"
     val autoHideSeconds: Int = 5, // 2..10
     val showActionButtons: Boolean = true,
     val enableInlineQuickReply: Boolean = true,
@@ -794,6 +795,7 @@ data class DynamicIslandConfig(
     val hideOnLockScreen: Boolean = false,
     val hideContentOnLockScreen: Boolean = false,
     val offsetYDp: Int = 0, // -12..64
+    val alertOffsetYDp: Int = 0, // -24..64
     val widthScale: Float = 1.0f, // 0.80..1.50
     val heightScale: Float = 1.0f, // 0.85..1.60
     val mutedPackages: List<String> = emptyList(),
@@ -2596,6 +2598,7 @@ object ConfigStore {
                 "compact_brief" -> "compact_brief"
                 else -> "detailed_card"
             })
+            put("alertPosition", if (di.alertPosition == "over_cutout") "over_cutout" else "below_cutout")
             put("autoHideSeconds", di.autoHideSeconds.coerceIn(2, 10))
             put("showActionButtons", di.showActionButtons)
             put("enableInlineQuickReply", di.enableInlineQuickReply)
@@ -2611,6 +2614,7 @@ object ConfigStore {
             put("hideOnLockScreen", di.hideOnLockScreen)
             put("hideContentOnLockScreen", di.hideContentOnLockScreen)
             put("offsetYDp", di.offsetYDp.coerceIn(-12, 64))
+            put("alertOffsetYDp", di.alertOffsetYDp.coerceIn(-24, 64))
             put("widthScale", di.widthScale.coerceIn(0.80f, 1.50f).toDouble())
             put("heightScale", di.heightScale.coerceIn(0.85f, 1.60f).toDouble())
             val mutedArr = JSONArray()
@@ -3544,6 +3548,10 @@ object ConfigStore {
                         "compact_brief" -> "compact_brief"
                         else -> "detailed_card"
                     },
+                    alertPosition = when (diObj?.optString("alertPosition", "below_cutout")?.trim()?.lowercase()) {
+                        "over_cutout" -> "over_cutout"
+                        else -> "below_cutout"
+                    },
                     autoHideSeconds = diObj?.optInt("autoHideSeconds", 5)?.coerceIn(2, 10) ?: 5,
                     showActionButtons = diObj?.optBoolean("showActionButtons", true) ?: true,
                     enableInlineQuickReply = diObj?.optBoolean("enableInlineQuickReply", true) ?: true,
@@ -3559,6 +3567,7 @@ object ConfigStore {
                     hideOnLockScreen = diObj?.optBoolean("hideOnLockScreen", false) ?: false,
                     hideContentOnLockScreen = diObj?.optBoolean("hideContentOnLockScreen", false) ?: false,
                     offsetYDp = diObj?.optInt("offsetYDp", 0)?.coerceIn(-12, 64) ?: 0,
+                    alertOffsetYDp = diObj?.optInt("alertOffsetYDp", 0)?.coerceIn(-24, 64) ?: 0,
                     widthScale = diObj?.optDouble("widthScale", 1.0)?.toFloat()?.coerceIn(0.80f, 1.50f) ?: 1.0f,
                     heightScale = diObj?.optDouble("heightScale", 1.0)?.toFloat()?.coerceIn(0.85f, 1.60f) ?: 1.0f,
                     mutedPackages = mutedList.distinct(),

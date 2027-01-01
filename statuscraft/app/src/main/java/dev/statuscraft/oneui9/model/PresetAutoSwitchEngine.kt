@@ -178,7 +178,9 @@ object PresetAutoSwitchEngine {
                 ignoredNotificationPackages = currentConfig.dualStatusBar.ignoredNotificationPackages
             ),
             dynamicIsland = target.dynamicIsland.copy(
+                alertPosition = currentConfig.dynamicIsland.alertPosition,
                 offsetYDp = currentConfig.dynamicIsland.offsetYDp,
+                alertOffsetYDp = currentConfig.dynamicIsland.alertOffsetYDp,
                 mutedPackages = currentConfig.dynamicIsland.mutedPackages,
                 suppressStockHeadsUp = currentConfig.dynamicIsland.suppressStockHeadsUp
             ),

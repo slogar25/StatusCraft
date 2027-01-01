@@ -1174,18 +1174,21 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 (di.hideInFullscreen && OverlayRenderBus.fullscreenActive && !isUrgentPinned && !isDemo)
             if (shouldYieldIsland) {
                 dismissDynamicIslandAlert(animated = false)
-            } else if (current != null && !isSysEvent) {
+            } else if (current != null) {
                 val redactContent = isKeyguardNow && di.hideContentOnLockScreen && !current.isTestDemo && !current.isSystemEvent
-                val syncSig = "${current.key}|${current.postedElapsedMs}|$redactContent|${islandAlertQueue.size}|${di.visualStyle}|${di.alertLayout}|${di.borderStyle}|${di.borderColor}|${di.borderColorEnd}|${di.glowIntensity}|${di.widthScale}|${di.heightScale}|${di.offsetYDp}|${di.showActionButtons}|${di.enableInlineQuickReply}"
+                val syncSig = "${current.key}|${current.postedElapsedMs}|$redactContent|${islandAlertQueue.size}|${di.visualStyle}|${di.alertLayout}|${di.alertPosition}|${di.borderStyle}|${di.borderColor}|${di.borderColorEnd}|${di.glowIntensity}|${di.widthScale}|${di.heightScale}|${di.alertOffsetYDp}|${di.showActionButtons}|${di.enableInlineQuickReply}"
                 if (syncSig != lastBoundIslandSyncSignature) {
                     lastBoundIslandSyncSignature = syncSig
+                    val topAnchorY = resolveDynamicIslandAnchorY(di)
+                    val cutoutSafeTopPx = resolveDynamicIslandAlertCutoutSafeTopPx(di, topAnchorY)
                     updateIslandAlertWindowWidth(current, di, expanded = openIsland.isExpandedByUser())
                     openIsland.bindAlert(
                         alert = current,
                         cfg = di,
                         redactSensitiveContent = redactContent,
                         resetExpansion = false,
-                        queuedCount = islandAlertQueue.size
+                        queuedCount = islandAlertQueue.size,
+                        cutoutSafeTopPx = cutoutSafeTopPx
                     )
                 }
             }
@@ -3425,19 +3428,27 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
     }
 
+    private fun alertOverlapsCompactIsland(di: dev.statuscraft.oneui9.model.DynamicIslandConfig): Boolean =
+        di.alertPosition == "over_cutout" || di.alertOffsetYDp < -8
+
+    private fun resolveDynamicIslandAlertCutoutSafeTopPx(
+        di: dev.statuscraft.oneui9.model.DynamicIslandConfig,
+        topAnchorY: Int
+    ): Int {
+        if (di.alertPosition != "over_cutout") return 0
+        val cutoutBottom = resolveCenterCutoutBoundsPx()?.bottom ?: return 0
+        val overlapPx = (cutoutBottom - topAnchorY).coerceAtLeast(0)
+        return if (overlapPx > 0) (overlapPx + dp(4)).coerceIn(0, dp(44)) else 0
+    }
+
     private fun resolveDynamicIslandAnchorY(di: dev.statuscraft.oneui9.model.DynamicIslandConfig): Int {
-        val cutoutTopPx = try {
-            val metrics = windowManager.currentWindowMetrics
-            val displayW = metrics.bounds.width().coerceAtLeast(resources.displayMetrics.widthPixels)
-            val cutout = metrics.windowInsets.displayCutout
-            val centerRect = cutout?.boundingRects?.firstOrNull { r ->
-                r.top <= dp(24) && r.centerX() in (displayW * 0.30f).toInt()..(displayW * 0.70f).toInt()
-            }
-            centerRect?.top ?: dp(6)
-        } catch (_: Throwable) {
-            dp(6)
+        return if (di.alertPosition == "over_cutout") {
+            val cutoutTopPx = resolveCenterCutoutBoundsPx()?.top ?: dp(6)
+            (cutoutTopPx + dp(di.alertOffsetYDp)).coerceAtLeast(0)
+        } else {
+            val baseTop = maxOf(resolveStatusBarHeightPx(), resolveCenterCutoutBoundsPx()?.bottom ?: 0) + dp(6)
+            (baseTop + dp(di.alertOffsetYDp)).coerceAtLeast(0)
         }
-        return (cutoutTopPx + dp(di.offsetYDp)).coerceAtLeast(0)
     }
 
     private fun enqueueDynamicIslandAlert(alert: IslandAlertEvent, toFront: Boolean = false) {
@@ -3482,8 +3493,16 @@ class QuickSettingsOverlayService : AccessibilityService() {
                     val redactContent = isKeyguardNow && di.hideContentOnLockScreen && !next.isTestDemo && !next.isSystemEvent
                     islandAlertCurrent = next
                     lastBoundIslandSyncSignature = null
+                    val cutoutSafeTopPx = resolveDynamicIslandAlertCutoutSafeTopPx(di, resolveDynamicIslandAnchorY(di))
                     updateIslandAlertWindowWidth(next, di, expanded = false)
-                    existing.bindAlert(next, di, redactContent, resetExpansion = true, queuedCount = islandAlertQueue.size)
+                    existing.bindAlert(
+                        next,
+                        di,
+                        redactContent,
+                        resetExpansion = true,
+                        queuedCount = islandAlertQueue.size,
+                        cutoutSafeTopPx = cutoutSafeTopPx
+                    )
                     existing.playUpdatePulseAnimation()
                     scheduleDynamicIslandAutoHide(next, di, extended = false)
                     return
@@ -3513,7 +3532,9 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
         detachMediaCardImmediate()
         detachLiveActivityCardImmediate()
-        detachDynamicIslandLivePillImmediate()
+        if (alertOverlapsCompactIsland(di)) {
+            detachDynamicIslandLivePillImmediate()
+        }
 
         val isKeyguardNow = OverlayRenderBus.lockScreenActive || isSystemKeyguardLocked()
         val redactContent = isKeyguardNow && di.hideContentOnLockScreen && !alert.isTestDemo && !alert.isSystemEvent
@@ -3529,8 +3550,16 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 val keepState = existing.isReplyModeActive() || existing.isExpandedByUser()
                 islandAlertCurrent = alert
                 lastBoundIslandSyncSignature = null
+                val cutoutSafeTopPx = resolveDynamicIslandAlertCutoutSafeTopPx(di, resolveDynamicIslandAnchorY(di))
                 updateIslandAlertWindowWidth(alert, di, expanded = existing.isExpandedByUser())
-                existing.bindAlert(alert, di, redactContent, resetExpansion = !keepState, queuedCount = islandAlertQueue.size)
+                existing.bindAlert(
+                    alert,
+                    di,
+                    redactContent,
+                    resetExpansion = !keepState,
+                    queuedCount = islandAlertQueue.size,
+                    cutoutSafeTopPx = cutoutSafeTopPx
+                )
                 if (!existing.isReplyModeActive()) {
                     existing.playUpdatePulseAnimation()
                 }
@@ -3559,8 +3588,16 @@ class QuickSettingsOverlayService : AccessibilityService() {
             }
             islandAlertCurrent = alert
             lastBoundIslandSyncSignature = null
+            val cutoutSafeTopPx = resolveDynamicIslandAlertCutoutSafeTopPx(di, resolveDynamicIslandAnchorY(di))
             updateIslandAlertWindowWidth(alert, di, expanded = false)
-            existing.bindAlert(alert, di, redactContent, resetExpansion = true, queuedCount = islandAlertQueue.size)
+            existing.bindAlert(
+                alert,
+                di,
+                redactContent,
+                resetExpansion = true,
+                queuedCount = islandAlertQueue.size,
+                cutoutSafeTopPx = cutoutSafeTopPx
+            )
             existing.playUpdatePulseAnimation()
             scheduleDynamicIslandAutoHide(alert, di, extended = false)
             return
@@ -3573,6 +3610,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
         val scaledW = computeIslandAlertWidthPx(alert, di, expanded = false)
         val topAnchorY = resolveDynamicIslandAnchorY(di)
+        val cutoutSafeTopPx = resolveDynamicIslandAlertCutoutSafeTopPx(di, topAnchorY)
 
         val view = DynamicIslandAlertView(
             context = this,
@@ -3645,7 +3683,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
                 updateIslandAlertWindowWidth(islandAlertCurrent ?: alert, latestDi, expanded = expanded)
             }
         )
-        view.bindAlert(alert, di, redactContent, resetExpansion = true)
+        view.bindAlert(alert, di, redactContent, resetExpansion = true, cutoutSafeTopPx = cutoutSafeTopPx)
         view.setQueuedCount(islandAlertQueue.size)
 
         val shownViaBlurDialog = if (DynamicIslandAlertView.prefersBlurWindowHost(di)) {
@@ -3965,10 +4003,11 @@ class QuickSettingsOverlayService : AccessibilityService() {
         }
         val allowLiveOrFlashlight = fullIslandLive ||
             (di.enabled && primary?.notificationKey == ISLAND_FLASHLIGHT_KEY)
+        val alertBlocksCompact = islandAlertView != null && alertOverlapsCompactIsland(di)
         val shouldShow = snap.running &&
             allowLiveOrFlashlight &&
             primary != null &&
-            islandAlertView == null &&
+            !alertBlocksCompact &&
             mediaCardView == null &&
             liveCardView == null &&
             !_shadeExpandedFlow.value &&
@@ -3979,7 +4018,7 @@ class QuickSettingsOverlayService : AccessibilityService() {
 
         if (!shouldShow || primary == null) {
             val animateCollapse = !isDisplayOffOrDozeNow() &&
-                islandAlertView == null &&
+                !alertBlocksCompact &&
                 mediaCardView == null &&
                 liveCardView == null &&
                 !_shadeExpandedFlow.value

@@ -778,6 +778,7 @@ class StatusBarOverlayService : Service() {
     private var fallbackIslandParams: WindowManager.LayoutParams? = null
     private var fallbackIslandDismissing: Boolean = false
     private var fallbackIslandCurrent: IslandAlertEvent? = null
+    private var lastBoundFallbackIslandSyncSignature: String? = null
     private val fallbackIslandAlertQueue = ArrayDeque<IslandAlertEvent>()
     private var fallbackIslandLiveView: DynamicIslandLiveView? = null
     private var fallbackIslandLiveParams: WindowManager.LayoutParams? = null
@@ -4545,6 +4546,28 @@ class StatusBarOverlayService : Service() {
         logoOverlayView?.alpha = if (lockScreenActive) config.lockScreenAlpha() else 1f
         centerClockOverlayView?.alpha = if (lockScreenActive) config.lockScreenAlpha() else 1f
         backdropOverlayView?.alpha = if (lockScreenActive) config.lockScreenAlpha() else 1f
+        val openFallbackIsland = fallbackIslandView
+        val currentFallbackAlert = fallbackIslandCurrent
+        if (openFallbackIsland != null && !fallbackIslandDismissing && currentFallbackAlert != null) {
+            val di = config.dynamicIsland
+            val redactContent = OverlayRenderBus.lockScreenActive && di.hideContentOnLockScreen &&
+                !currentFallbackAlert.isTestDemo && !currentFallbackAlert.isSystemEvent
+            val syncSig = "${currentFallbackAlert.key}|${currentFallbackAlert.postedElapsedMs}|$redactContent|${fallbackIslandAlertQueue.size}|${di.visualStyle}|${di.alertLayout}|${di.alertPosition}|${di.borderStyle}|${di.borderColor}|${di.borderColorEnd}|${di.glowIntensity}|${di.widthScale}|${di.heightScale}|${di.alertOffsetYDp}|${di.showActionButtons}|${di.enableInlineQuickReply}"
+            if (syncSig != lastBoundFallbackIslandSyncSignature) {
+                lastBoundFallbackIslandSyncSignature = syncSig
+                val topAnchorY = resolveFallbackDynamicIslandAnchorY(di)
+                val cutoutSafeTopPx = resolveFallbackDynamicIslandAlertCutoutSafeTopPx(di, topAnchorY)
+                updateFallbackIslandAlertWindowWidth(currentFallbackAlert, di, expanded = openFallbackIsland.isExpandedByUser())
+                openFallbackIsland.bindAlert(
+                    alert = currentFallbackAlert,
+                    cfg = di,
+                    redactSensitiveContent = redactContent,
+                    resetExpansion = false,
+                    queuedCount = fallbackIslandAlertQueue.size,
+                    cutoutSafeTopPx = cutoutSafeTopPx
+                )
+            }
+        }
         syncFallbackDynamicIslandLivePill()
     }
 
@@ -4786,27 +4809,29 @@ class StatusBarOverlayService : Service() {
             .coerceIn(dp(220), (displayW - dp(8)).coerceAtLeast(dp(240)))
     }
 
+    private fun fallbackAlertOverlapsCompactIsland(di: dev.statuscraft.oneui9.model.DynamicIslandConfig): Boolean =
+        di.alertPosition == "over_cutout" || di.alertOffsetYDp < -8
+
+    private fun resolveFallbackDynamicIslandAlertCutoutSafeTopPx(
+        di: dev.statuscraft.oneui9.model.DynamicIslandConfig,
+        topAnchorY: Int
+    ): Int {
+        if (di.alertPosition != "over_cutout") return 0
+        val cutoutBottom = resolveFallbackCenterCutoutBoundsPx()?.bottom ?: return 0
+        val overlapPx = (cutoutBottom - topAnchorY).coerceAtLeast(0)
+        return if (overlapPx > 0) (overlapPx + dp(4)).coerceIn(0, dp(44)) else 0
+    }
+
     private fun resolveFallbackDynamicIslandAnchorY(
         di: dev.statuscraft.oneui9.model.DynamicIslandConfig
     ): Int {
-        val displayW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            windowManager.currentWindowMetrics.bounds.width()
+        return if (di.alertPosition == "over_cutout") {
+            val cutoutTopPx = resolveFallbackCenterCutoutBoundsPx()?.top ?: dp(6)
+            (cutoutTopPx + dp(di.alertOffsetYDp)).coerceAtLeast(0)
         } else {
-            resources.displayMetrics.widthPixels
+            val baseTop = maxOf(resolveStatusBarHeightPx(), resolveFallbackCenterCutoutBoundsPx()?.bottom ?: 0) + dp(6)
+            (baseTop + dp(di.alertOffsetYDp)).coerceAtLeast(0)
         }
-        val cutoutTopPx = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val cutout = windowManager.currentWindowMetrics.windowInsets.displayCutout
-                cutout?.boundingRects?.firstOrNull { r ->
-                    r.top <= dp(24) && r.centerX() in (displayW * 0.30f).toInt()..(displayW * 0.70f).toInt()
-                }?.top ?: dp(6)
-            } else {
-                dp(6)
-            }
-        } catch (_: Throwable) {
-            dp(6)
-        }
-        return (cutoutTopPx + dp(di.offsetYDp)).coerceAtLeast(0)
     }
 
     private fun updateFallbackIslandAlertWindowWidth(
@@ -4865,8 +4890,17 @@ class StatusBarOverlayService : Service() {
                 val redactContent = OverlayRenderBus.lockScreenActive && di.hideContentOnLockScreen &&
                     !next.isTestDemo && !next.isSystemEvent
                 fallbackIslandCurrent = next
+                lastBoundFallbackIslandSyncSignature = null
+                val cutoutSafeTopPx = resolveFallbackDynamicIslandAlertCutoutSafeTopPx(di, resolveFallbackDynamicIslandAnchorY(di))
                 updateFallbackIslandAlertWindowWidth(next, di, expanded = false)
-                existing.bindAlert(next, di, redactContent, resetExpansion = true, queuedCount = fallbackIslandAlertQueue.size)
+                existing.bindAlert(
+                    next,
+                    di,
+                    redactContent,
+                    resetExpansion = true,
+                    queuedCount = fallbackIslandAlertQueue.size,
+                    cutoutSafeTopPx = cutoutSafeTopPx
+                )
                 existing.playUpdatePulseAnimation()
                 scheduleFallbackDynamicIslandAutoHide(next, di, extended = false)
                 return
@@ -4890,7 +4924,9 @@ class StatusBarOverlayService : Service() {
             if (fallbackIslandView?.isIncomingCallActive() == true && !alert.isIncomingCall) return
         }
         detachFallbackLiveActivityCardImmediate()
-        detachFallbackDynamicIslandLivePillImmediate()
+        if (fallbackAlertOverlapsCompactIsland(di)) {
+            detachFallbackDynamicIslandLivePillImmediate()
+        }
 
         val redactContent = OverlayRenderBus.lockScreenActive && di.hideContentOnLockScreen &&
             !alert.isTestDemo && !alert.isSystemEvent
@@ -4904,8 +4940,17 @@ class StatusBarOverlayService : Service() {
             if (sameSlot) {
                 val keepState = existing.isReplyModeActive() || existing.isExpandedByUser()
                 fallbackIslandCurrent = alert
+                lastBoundFallbackIslandSyncSignature = null
+                val cutoutSafeTopPx = resolveFallbackDynamicIslandAlertCutoutSafeTopPx(di, resolveFallbackDynamicIslandAnchorY(di))
                 updateFallbackIslandAlertWindowWidth(alert, di, expanded = existing.isExpandedByUser())
-                existing.bindAlert(alert, di, redactContent, resetExpansion = !keepState, queuedCount = fallbackIslandAlertQueue.size)
+                existing.bindAlert(
+                    alert,
+                    di,
+                    redactContent,
+                    resetExpansion = !keepState,
+                    queuedCount = fallbackIslandAlertQueue.size,
+                    cutoutSafeTopPx = cutoutSafeTopPx
+                )
                 if (!existing.isReplyModeActive()) {
                     existing.playUpdatePulseAnimation()
                 }
@@ -4930,8 +4975,17 @@ class StatusBarOverlayService : Service() {
                 }
             }
             fallbackIslandCurrent = alert
+            lastBoundFallbackIslandSyncSignature = null
+            val cutoutSafeTopPx = resolveFallbackDynamicIslandAlertCutoutSafeTopPx(di, resolveFallbackDynamicIslandAnchorY(di))
             updateFallbackIslandAlertWindowWidth(alert, di, expanded = false)
-            existing.bindAlert(alert, di, redactContent, resetExpansion = true, queuedCount = fallbackIslandAlertQueue.size)
+            existing.bindAlert(
+                alert,
+                di,
+                redactContent,
+                resetExpansion = true,
+                queuedCount = fallbackIslandAlertQueue.size,
+                cutoutSafeTopPx = cutoutSafeTopPx
+            )
             existing.playUpdatePulseAnimation()
             scheduleFallbackDynamicIslandAutoHide(alert, di, extended = false)
             return
@@ -4940,9 +4994,11 @@ class StatusBarOverlayService : Service() {
         detachFallbackDynamicIslandAlertImmediate()
         fallbackIslandDismissing = false
         fallbackIslandCurrent = alert
+        lastBoundFallbackIslandSyncSignature = null
 
         val scaledW = computeFallbackIslandAlertWidthPx(alert, di, expanded = false)
         val topAnchorY = resolveFallbackDynamicIslandAnchorY(di)
+        val cutoutSafeTopPx = resolveFallbackDynamicIslandAlertCutoutSafeTopPx(di, topAnchorY)
 
         val view = DynamicIslandAlertView(
             context = this,
@@ -5013,7 +5069,7 @@ class StatusBarOverlayService : Service() {
                 )
             }
         )
-        view.bindAlert(alert, di, redactContent, resetExpansion = true)
+        view.bindAlert(alert, di, redactContent, resetExpansion = true, cutoutSafeTopPx = cutoutSafeTopPx)
         view.setQueuedCount(fallbackIslandAlertQueue.size)
 
         val shownViaBlurDialog = if (DynamicIslandAlertView.prefersBlurWindowHost(di)) {
@@ -5173,6 +5229,7 @@ class StatusBarOverlayService : Service() {
         mainHandler.removeCallbacks(fallbackIslandAutoHideRunnable)
         fallbackIslandDismissing = false
         fallbackIslandCurrent = null
+        lastBoundFallbackIslandSyncSignature = null
         val dialog = fallbackIslandDialog
         fallbackIslandDialog = null
         if (dialog != null) {
@@ -5211,11 +5268,12 @@ class StatusBarOverlayService : Service() {
         }
         val allowLiveOrFlashlight = fullIslandLive ||
             (di.enabled && primary?.notificationKey == ISLAND_FLASHLIGHT_KEY)
+        val alertBlocksCompact = fallbackIslandView != null && fallbackAlertOverlapsCompactIsland(di)
         val shouldShow = !QuickSettingsOverlayService.isActive &&
             allowLiveOrFlashlight &&
             primary != null &&
             screenOn &&
-            fallbackIslandView == null &&
+            !alertBlocksCompact &&
             fallbackLiveCardView == null &&
             !shouldHideOverlayByContext() &&
             !(OverlayRenderBus.lockScreenActive && di.hideOnLockScreen) &&
@@ -5223,7 +5281,7 @@ class StatusBarOverlayService : Service() {
 
         if (!shouldShow || primary == null) {
             val animateCollapse = screenOn &&
-                fallbackIslandView == null &&
+                !alertBlocksCompact &&
                 fallbackLiveCardView == null &&
                 !QuickSettingsOverlayService.isActive
             dismissFallbackDynamicIslandLivePill(animated = animateCollapse)

@@ -512,7 +512,7 @@ private enum class OneUiSubMenu(
     DYNAMIC_ISLAND_TUNING(
         "Dynamic Island Tuning & Filters",
         OneUiSettingsPage.DYNAMIC_ISLAND,
-        listOf("dynamic island", "island", "heads up", "popup", "cutout", "timeout", "swipe", "mute", "lock screen", "width", "height", "quick reply", "reply", "split bubble", "full island", "fullscreen", "neon", "rim", "border", "progress ring", "system event", "flashlight", "charging", "bluetooth", "ringer", "sports", "alert queue", "suppress stock heads-up", "double heads-up", "duplicate alerts", "alarm")
+        listOf("dynamic island", "island", "heads up", "popup", "cutout", "below cutout", "over cutout", "alert position", "heads-up position", "alert offset", "heads-up nudge", "vertical nudge", "timeout", "swipe", "mute", "lock screen", "width", "height", "quick reply", "reply", "split bubble", "full island", "fullscreen", "neon", "rim", "border", "progress ring", "system event", "flashlight", "charging", "bluetooth", "ringer", "sports", "alert queue", "suppress stock heads-up", "double heads-up", "duplicate alerts", "alarm")
     ),
     MEDIA_CARD_TUNING(
         "Media Card Colors & Seek Bar",
@@ -11376,6 +11376,141 @@ private fun CustomizerTab(
                 }
             }
 
+            OneUiSettingDivider()
+            Text("Heads-Up Alert Position", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            VisualPreviewGrid(
+                items = listOf(
+                    "below_cutout" to "Below Cutout",
+                    "over_cutout" to "Over Cutout (iOS)"
+                ),
+                columns = 2
+            ) { (posId, posLabel), itemModifier ->
+                VisualStylePreviewCard(
+                    label = posLabel,
+                    selected = di.alertPosition == posId,
+                    onClick = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(alertPosition = posId)))
+                    },
+                    modifier = itemModifier,
+                    previewHeightDp = 46
+                ) {
+                    if (posId == "below_cutout") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(0.92f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1F2937))
+                                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF000000))
+                                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 7.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF38BDF8))
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.60f)
+                                            .height(3.dp)
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Color.White.copy(alpha = 0.90f))
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.85f)
+                                            .height(2.5.dp)
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Color.White.copy(alpha = 0.48f))
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.92f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF000000))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 7.dp, vertical = 5.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF0B0F19))
+                                        .border(1.dp, Color.White.copy(alpha = 0.40f), CircleShape)
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF38BDF8))
+                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.62f)
+                                                .height(3.dp)
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .background(Color.White.copy(alpha = 0.90f))
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.84f)
+                                                .height(2.5.dp)
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .background(Color.White.copy(alpha = 0.48f))
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Text(
+                if (di.alertPosition == "over_cutout") {
+                    "Expands alert cards over the camera punch-hole with automatic top lens clearance. Adjust vertical nudges separately in Fine-Tune."
+                } else {
+                    "Pops alerts cleanly below the status bar and camera punch-hole while keeping the compact Island anchored around the lens."
+                },
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -11606,7 +11741,7 @@ private fun CustomizerTab(
             OneUiSettingDivider()
             OneUiSubMenuButton(
                 title = "Fine-Tune Size, Cutout Position, Gestures & Filters",
-                summary = "${if (isFullIsland) "Full Island" else "Hybrid"} · ${(di.widthScale * 100f).roundToInt()}%×${(di.heightScale * 100f).roundToInt()}% · ${di.autoHideSeconds}s" +
+                summary = "${if (isFullIsland) "Full Island" else "Hybrid"} · ${if (di.alertPosition == "over_cutout") "Over Cutout" else "Below Cutout"} · ${(di.widthScale * 100f).roundToInt()}%×${(di.heightScale * 100f).roundToInt()}% · ${di.autoHideSeconds}s" +
                     if (di.mutedPackages.isNotEmpty()) " · ${di.mutedPackages.size} muted" else "",
                 onClick = { onOpenSubMenu(OneUiSubMenu.DYNAMIC_ISLAND_TUNING) }
             )
@@ -12310,6 +12445,29 @@ private fun CustomizerTab(
                 Text(statusText, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
             }
 
+            Text("Heads-Up Alert Position", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = di.alertPosition != "over_cutout",
+                    onClick = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(alertPosition = "below_cutout")))
+                    },
+                    label = { Text("Below Cutout", fontSize = 12.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = di.alertPosition == "over_cutout",
+                    onClick = {
+                        onUpdateConfig(config.copy(dynamicIsland = di.copy(alertPosition = "over_cutout")))
+                    },
+                    label = { Text("Over Cutout (iOS)", fontSize = 12.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
             LabeledSlider(
                 label = "Auto-Hide Duration",
                 valueText = "${di.autoHideSeconds}s",
@@ -12324,7 +12482,7 @@ private fun CustomizerTab(
                 }
             )
             LabeledSlider(
-                label = "Cutout Vertical Nudge (Y)",
+                label = "Island Pill Vertical Nudge (Y)",
                 valueText = "${if (di.offsetYDp > 0) "+" else ""}${di.offsetYDp}dp",
                 value = di.offsetYDp.toFloat().coerceIn(-12f, 64f),
                 range = -12f..64f,
@@ -12335,6 +12493,29 @@ private fun CustomizerTab(
                         )
                     )
                 }
+            )
+            Text(
+                "Moves only the compact Live Island pill around your camera punch-hole.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            LabeledSlider(
+                label = "Heads-Up Alert Vertical Nudge (Y)",
+                valueText = "${if (di.alertOffsetYDp > 0) "+" else ""}${di.alertOffsetYDp}dp",
+                value = di.alertOffsetYDp.toFloat().coerceIn(-24f, 64f),
+                range = -24f..64f,
+                onValueChange = {
+                    onUpdateConfig(
+                        config.copy(
+                            dynamicIsland = di.copy(alertOffsetYDp = it.roundToInt().coerceIn(-24, 64))
+                        )
+                    )
+                }
+            )
+            Text(
+                "Moves only Heads-Up & System Event pop-up cards independently.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             LabeledSlider(
                 label = "Island Width Scale",
@@ -12520,8 +12701,10 @@ private fun CustomizerTab(
                     onUpdateConfig(
                         config.copy(
                             dynamicIsland = di.copy(
+                                alertPosition = "below_cutout",
                                 autoHideSeconds = 5,
                                 offsetYDp = 0,
+                                alertOffsetYDp = 0,
                                 widthScale = 1.0f,
                                 heightScale = 1.0f,
                                 swipeDismissCancelsNotification = true,
